@@ -5,9 +5,9 @@
 @section('content')
     <section class="cashier-app">
         <header class="cashier-topbar">
-            <a class="cashier-back-button" href="{{ route('dashboard') }}" aria-label="Back to dashboard" title="Back to dashboard">
+            <button id="cashier-logout-trigger" class="cashier-back-button" type="button" aria-label="Log out of cashier account" title="Log out">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m0 0 7 7m-7-7 7-7"/></svg>
-            </a>
+            </button>
             <div class="cashier-title-group">
                 <img class="cashier-brand-logo" src="{{ asset('images/quickscanpos-logo.png') }}" alt="">
                 <h1>QuickScan POS Register</h1>
@@ -233,8 +233,9 @@
                     <span aria-hidden="true">＋</span><span>Add product</span>
                 </a>
             @endif
-            <button type="button" class="tray-action" data-cashier-view="sales-report">
-                <span aria-hidden="true">₱</span><span>Today's sales <strong id="header-sales-total">₱0.00</strong></span>
+            <button type="button" class="tray-action" data-cashier-view="sales-report" id="today-sales-button" aria-label="Today's sales total: syncing">
+                <span aria-hidden="true">₱</span><span>Today's sales <strong id="header-sales-total">₱0.00</strong><span id="header-sales-sync-indicator" class="sales-sync-indicator" aria-hidden="true"></span></span>
+                <span id="header-sales-sync-status" class="sr-only" role="status" aria-live="polite">Today's sales total is syncing.</span>
             </button>
             <button type="button" class="tray-action" data-cashier-view="scan-report">
                 <span aria-hidden="true">⌁</span><span>Customer scans <strong id="header-scan-count">{{ $todayScanCount }}</strong></span>
@@ -278,6 +279,17 @@
             <div class="clear-cart-actions">
                 <button id="cancel-clear-cart" class="cashier-secondary-button" type="button">Keep items</button>
                 <button id="confirm-clear-cart" class="clear-cart-confirm" type="button">Clear cart</button>
+            </div>
+        </dialog>
+        <dialog id="cashier-logout-dialog" class="clear-cart-dialog" aria-labelledby="cashier-logout-title">
+            <h2 id="cashier-logout-title">Log out?</h2>
+            <p>Are you sure you want to log out of the cashier account?</p>
+            <div class="clear-cart-actions">
+                <button id="cancel-cashier-logout" class="cashier-logout-cancel" type="button">Stay logged in</button>
+                <form class="cashier-logout-form" method="POST" action="{{ route('logout') }}">
+                    @csrf
+                    <button class="clear-cart-confirm" type="submit">Log out</button>
+                </form>
             </div>
         </dialog>
         <dialog id="cashier-phone-dialog" class="cashier-phone-dialog" aria-labelledby="cashier-phone-title">
@@ -420,6 +432,7 @@
             const vatRate = @json((float) config('pos.vat_rate', 0));
             const hasOpenShift = @json($activeShift !== null);
             const scanReportUrl = @json(route('cashier-dashboard.scan-report'));
+            const salesSummaryUrl = @json(route('cashier-dashboard.sales-summary'));
             const salesReportUrl = @json(route('cashier-dashboard.sales-report'));
             const phoneStatusUrlTemplate = @json(route('pos.verify-status', 'VERIFY_CODE'));
             const customerQrReader = document.getElementById('customer-qr-reader');
@@ -434,6 +447,9 @@
             let activeCashierView = 'catalog';
             let reportPollTimer = null;
             let reportPollInProgress = false;
+            let headerSalesPollTimer = null;
+            let headerSalesRefreshInProgress = false;
+            let headerSalesRefreshPending = false;
             let phoneStatusTimer = null;
             let phoneStatusRequestInProgress = false;
             let customerLookupRequest = 0;
@@ -718,7 +734,6 @@
                 if (customerQrScanner) customerQrScanner.stop();
             });
             function renderSalesReport(report) {
-                document.getElementById('header-sales-total').textContent = money(report.revenue);
                 document.getElementById('sales-total').textContent = money(report.revenue);
                 document.getElementById('sales-count').textContent = String(report.transaction_count);
                 document.getElementById('sales-cash').textContent = money(report.cash_sales);
@@ -741,6 +756,49 @@
                         <a class="sales-receipt-link" href="${escapeHtml(sale.receipt_url)}" aria-label="View receipt for sale ${Number(sale.id)}">↗</a>
                     </article>
                 `).join('');
+            }
+            function setHeaderSalesSyncStatus(message, isError = false) {
+                const status = document.getElementById('header-sales-sync-status');
+                const indicator = document.getElementById('header-sales-sync-indicator');
+                const button = document.getElementById('today-sales-button');
+                if (status) status.textContent = message;
+                if (indicator) indicator.classList.toggle('is-error', isError);
+                if (button) button.title = isError ? message : 'Today’s cashier sales update automatically.';
+            }
+            async function refreshHeaderSalesTotal() {
+                if (headerSalesRefreshInProgress) {
+                    headerSalesRefreshPending = true;
+                    return;
+                }
+                headerSalesRefreshInProgress = true;
+                try {
+                    const summary = await request(salesSummaryUrl);
+                    const total = document.getElementById('header-sales-total');
+                    const button = document.getElementById('today-sales-button');
+                    if (total) total.textContent = money(summary.revenue);
+                    if (button) button.setAttribute('aria-label', "Today's sales total: " + money(summary.revenue));
+                    setHeaderSalesSyncStatus('Today’s sales total synced just now.');
+                } catch (error) {
+                    setHeaderSalesSyncStatus(
+                        'Could not sync today’s sales total. Showing the last available amount. ' + (error.message || ''),
+                        true,
+                    );
+                } finally {
+                    headerSalesRefreshInProgress = false;
+                    if (headerSalesRefreshPending) {
+                        headerSalesRefreshPending = false;
+                        refreshHeaderSalesTotal();
+                    }
+                }
+            }
+            function scheduleHeaderSalesRefresh() {
+                if (headerSalesPollTimer) window.clearTimeout(headerSalesPollTimer);
+                if (document.visibilityState !== 'visible') return;
+                headerSalesPollTimer = window.setTimeout(async () => {
+                    headerSalesPollTimer = null;
+                    await refreshHeaderSalesTotal();
+                    scheduleHeaderSalesRefresh();
+                }, 15000);
             }
             async function refreshSalesReport() {
                 const state = document.getElementById('sales-report-state');
@@ -801,6 +859,7 @@
             }
             let inventoryRefreshPending = false;
             window.Echo?.private('pos-sync').listen('.pos.sync', event => {
+                if (event.resource === 'sale') refreshHeaderSalesTotal();
                 if (
                     activeCashierView === 'scan-report'
                     && ['cart', 'scan'].includes(event.resource)
@@ -944,6 +1003,7 @@
             }
             function renderCart(nextCart) {
                 cart = nextCart;
+                const cartScrollTop = cartLines.scrollTop;
                 if (completedSale && cart.items?.length) {
                     completedSale = null;
                     paymentDialog.classList.remove('is-receipt-preview');
@@ -999,6 +1059,7 @@
                         <strong class="cart-line-total">${money(item.line_total)}</strong>
                     </article>
                 `).join('');
+                cartLines.scrollTop = cartScrollTop;
                 document.getElementById('cart-item-count').textContent = String(items.reduce((count, item) => count + Number(item.quantity), 0));
                 const totals = paymentTotals();
                 renderPaymentSummary(totals);
@@ -1132,6 +1193,12 @@
                 }, input);
             });
             const clearCartDialog = document.getElementById('clear-cart-dialog');
+            const cashierLogoutDialog = document.getElementById('cashier-logout-dialog');
+            document.getElementById('cashier-logout-trigger').addEventListener('click', () => cashierLogoutDialog.showModal());
+            document.getElementById('cancel-cashier-logout').addEventListener('click', () => cashierLogoutDialog.close());
+            cashierLogoutDialog.addEventListener('click', event => {
+                if (event.target === cashierLogoutDialog) cashierLogoutDialog.close();
+            });
             document.getElementById('clear-cart').addEventListener('click', async () => {
                 if (!cart?.items?.length) return;
                 clearCartDialog.showModal();
@@ -1627,6 +1694,7 @@
                         special_discount_id_number: document.getElementById('discount-id')?.value.trim() || null,
                     });
                     completedSale = result;
+                    refreshHeaderSalesTotal();
                     renderCart(result.cart);
                     if (cashReceivedInput) cashReceivedInput.value = '';
                     if (paymentReferenceInput) paymentReferenceInput.value = '';
@@ -1719,10 +1787,17 @@
             document.getElementById('refresh-sales-report').addEventListener('click', () => refreshActiveReport());
             document.getElementById('sales-report-date').addEventListener('change', () => refreshActiveReport());
             renderScanReports(scanReports, {{ $todayScanCount }});
-            document.addEventListener('visibilitychange', scheduleReportRefresh);
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') refreshHeaderSalesTotal();
+                scheduleHeaderSalesRefresh();
+                scheduleReportRefresh();
+            });
             window.addEventListener('pagehide', () => {
                 if (reportPollTimer) window.clearTimeout(reportPollTimer);
+                if (headerSalesPollTimer) window.clearTimeout(headerSalesPollTimer);
             });
+            refreshHeaderSalesTotal();
+            scheduleHeaderSalesRefresh();
             refreshCart().catch(error => inform(error.message, true));
         });
     </script>
@@ -1735,7 +1810,7 @@
         .cashier-app-shell > .site-sidebar,.cashier-app-shell .site-content > footer { display:none; }
         .cashier-app-shell .site-content { height:100vh; min-height:0; overflow:hidden; padding:8px 14px 14px; }
         @supports (height:100dvh) { .cashier-app-shell { height:100dvh; } }
-        .cashier-back-button { align-items:center; background:linear-gradient(135deg,#182b39,#11212d); border:1px solid #294253; border-radius:9px; color:#e7eef6; display:inline-flex; flex:none; height:34px; justify-content:center; text-decoration:none; width:36px; }
+        .cashier-back-button { align-items:center; background:linear-gradient(135deg,#182b39,#11212d); border:1px solid #294253; border-radius:9px; color:#e7eef6; cursor:pointer; display:inline-flex; flex:none; height:34px; justify-content:center; padding:0; width:36px; }
         .cashier-back-button:hover,.cashier-back-button:focus { background:#263b4e; border-color:#14b8a6; }
         .cashier-back-button svg { fill:none; height:20px; stroke:#5eead4; stroke-linecap:round; stroke-linejoin:round; stroke-width:2; width:20px; }
         .cashier-app-main { background:transparent; border:0; border-radius:0; display:flex; flex:1; flex-direction:column; height:100%; min-height:0; overflow:hidden; padding:0; }
@@ -1862,7 +1937,7 @@
         .cart-customer-message { color:#647b80; font-size:.66rem; margin:4px 0 0; }
         .cart-customer-message[hidden] { display:none; }
         .text-button { background:transparent; border:0; color:#b44848; cursor:pointer; font:inherit; font-size:.82rem; }
-        .cart-empty { align-items:center; color:#63777d; display:flex; flex:0 0 auto; flex-direction:column; gap:6px; justify-content:center; min-height:115px; text-align:center; }
+        .cart-empty { align-items:center; color:#63777d; display:flex; flex:1 1 0; flex-direction:column; gap:6px; justify-content:center; min-height:115px; text-align:center; }
         .cart-empty[hidden] { display:none; }
         .cart-empty span { color:#88aaa4; font-size:2rem; }
         .cart-empty strong { color:#30484e; font-size:.95rem; }
@@ -1926,6 +2001,8 @@
         .clear-cart-dialog p,.cashier-phone-dialog>p { color:#586f74; font-size:.8rem; }
         .clear-cart-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
         .clear-cart-confirm { background:#a43c36; border:1px solid #a43c36; border-radius:7px; color:#fff; cursor:pointer; font:inherit; font-size:.78rem; font-weight:700; padding:8px 12px; }
+        .cashier-logout-form { margin:0; }
+        .cashier-logout-cancel { background:#fff; border:1px solid #cbd9d7; border-radius:7px; color:#42585d; cursor:pointer; font:inherit; font-size:.78rem; padding:8px 12px; }
         .cashier-phone-dialog>header { align-items:flex-start; display:flex; justify-content:space-between; }
         .cashier-phone-dialog>header button { background:#e9f1ef; border:1px solid #cbd9d7; border-radius:8px; color:#42585d; cursor:pointer; font:inherit; font-size:1.4rem; height:36px; width:36px; }
         #cashier-phone-qr { display:flex; justify-content:center; margin:14px auto; min-height:1px; }
@@ -1959,19 +2036,20 @@
         .printer-connection-badge.is-connected .printer-connection-dot { background:#16a36d; }
         .printer-connect-button { align-items:center; background:#fff; border:1px solid #dce7e5; border-radius:50%; color:#32796f; cursor:pointer; display:flex; font:inherit; font-size:1.2rem; height:48px; justify-content:center; width:48px; }
         .printer-connect-button:disabled { cursor:wait; opacity:.6; }
-        .payment-dialog.is-receipt-preview[open] { display:flex; flex-direction:column; height:min(92vh,960px); max-height:92vh; overflow:hidden; padding:24px; }
+        .payment-dialog.is-receipt-preview[open] { box-sizing:border-box; display:flex; flex-direction:column; height:min(95vh,1000px); max-height:95vh; max-width:760px; overflow:hidden; padding:20px; width:calc(100% - 32px); }
         .payment-dialog.is-receipt-preview .payment-dialog-header { align-items:center; flex:none; gap:12px; margin-bottom:18px; }
         .payment-dialog.is-receipt-preview .payment-dialog-header .cashier-kicker,
         .payment-dialog.is-receipt-preview .payment-dialog-total,
         .payment-dialog.is-receipt-preview .payment-dialog-breakdown,
         .payment-dialog.is-receipt-preview #payment-empty-message,
         .payment-dialog.is-receipt-preview .shift-required-note { display:none; }
+        .payment-dialog.is-receipt-preview .payment-options { display:none; }
         .payment-dialog.is-receipt-preview .payment-dialog-header h2 { font-size:2rem; font-weight:500; letter-spacing:-.04em; }
         .payment-dialog.is-receipt-preview .payment-section { display:flex; flex:1; flex-direction:column; min-height:0; padding:0; }
         .payment-dialog.is-receipt-preview .payment-success:not([hidden]) { display:flex; flex:1; flex-direction:column; gap:12px; min-height:0; }
         .receipt-preview-viewport { background:#e9f1ef; border:1px solid #dce8e5; border-radius:20px; flex:1; min-height:0; overflow:auto; padding:14px; }
-        .receipt-preview-content { margin:0 auto; max-width:540px; }
-        .receipt-paper { background:#fff; box-shadow:0 6px 22px rgba(24,52,48,.12); color:#171717; font-family:Georgia,"Times New Roman",serif; margin:0 auto; max-width:540px; padding:30px 24px; }
+        .receipt-preview-content { margin:0 auto; max-width:520px; }
+        .receipt-paper { background:#fff; box-shadow:0 6px 22px rgba(24,52,48,.12); box-sizing:border-box; color:#171717; font-family:Georgia,"Times New Roman",serif; margin:0 auto; max-width:520px; padding:26px 20px; width:100%; }
         .receipt-paper-header { border-bottom:2px solid #222; padding:0 0 16px; text-align:center; }
         .receipt-paper-header h3 { color:#111; font-size:2rem; line-height:1.1; margin:8px 0; }
         .receipt-paper-header p { color:#222; font-size:1.1rem; font-weight:700; margin:5px 0; white-space:pre-line; }
@@ -2000,9 +2078,9 @@
         .printer-status.is-error { background:#fee2e2; color:#991b1b; padding:8px; }
         .receipt-browser-link { color:#087d70; display:inline-block; font-size:.76rem; font-weight:700; margin:2px 0; }
         .receipt-preview-actions { display:flex; flex:none; gap:10px; }
-        .back-to-checkout-button { background:#fff; border:1px solid #cfddda; border-radius:999px; color:#28766c; cursor:pointer; flex:1; font:inherit; font-weight:800; letter-spacing:.04em; padding:14px 18px; text-transform:uppercase; }
+        .back-to-checkout-button { background:#fff; border:1px solid #cfddda; border-radius:999px; color:#28766c; cursor:pointer; flex:1; font:inherit; font-size:.78rem; font-weight:800; letter-spacing:.04em; padding:8px 14px; text-transform:uppercase; }
         .receipt-preview-actions .complete-sale-button { flex:1.1; margin-top:0; }
-        .payment-dialog.is-receipt-preview .complete-sale-button { border-radius:999px; box-shadow:0 6px 16px rgba(7,128,112,.24); font-size:.95rem; letter-spacing:.04em; min-height:52px; text-transform:uppercase; }
+        .payment-dialog.is-receipt-preview .complete-sale-button { border-radius:999px; box-shadow:0 6px 16px rgba(7,128,112,.24); font-size:.78rem; letter-spacing:.04em; min-height:38px; padding:8px 14px; text-transform:uppercase; }
         .payment-dialog.is-receipt-preview .cart-footnote { flex:none; margin-top:5px; }
         .receipt-preview-subtitle[hidden],.receipt-printer-header[hidden] { display:none; }
         .payment-dialog .payment-detail p { color:#078675; }
@@ -2014,6 +2092,8 @@
         .tray-action-primary { background:linear-gradient(110deg,#16a991,#0e8178); color:#fff; font-weight:800; }
         .tray-action-primary>span:first-child { color:#d5fff3; }
         .tray-action-primary:hover { background:linear-gradient(110deg,#1bbda1,#11958b); border-color:#4ac7ae; }
+        .sales-sync-indicator { background:#20b89c; border-radius:50%; display:inline-block; height:6px; margin-left:4px; vertical-align:middle; width:6px; }
+        .sales-sync-indicator.is-error { background:#f59e0b; }
         .tray-action-products { color:#c8f4e7; }
         .tray-action-products>span:first-child { align-items:center; background:#174c47; border-radius:50%; color:#91f0d2; display:inline-flex; height:19px; justify-content:center; width:19px; }
         .tray-action-products:hover { background:#173c3b; border-color:#27766c; }
@@ -2157,13 +2237,13 @@
             .sales-transaction-row { grid-template-columns:34px minmax(0,1fr) 54px 66px 68px 24px; }
             .sales-report-controls { flex-wrap:wrap; }
             .product-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-            .cart-pane { min-height:440px; position:static; }
-            .cart-lines { flex:0 0 auto; height:390px; max-height:50vh; min-height:120px; }
-            .cashier-app.mobile-cart-focus .cart-pane { max-height:calc(100vh - 82px); min-height:0; position:sticky; top:0; }
-            .cashier-app.mobile-cart-focus .cart-lines { flex:1 1 auto; height:auto; max-height:none; min-height:100px; }
+            .cart-pane { height:440px; max-height:440px; min-height:440px; position:static; }
+            .cart-lines { flex:1 1 0; height:auto; max-height:none; min-height:0; }
+            .cashier-app.mobile-cart-focus .cart-pane { height:calc(100vh - 150px); height:calc(100dvh - 150px); max-height:calc(100vh - 150px); max-height:calc(100dvh - 150px); min-height:0; position:sticky; top:0; }
+            .cashier-app.mobile-cart-focus .cart-lines { flex:1 1 0; height:auto; max-height:none; min-height:0; }
             .cashier-app.mobile-report-focus .catalog-pane { max-height:none; min-height:calc(100vh - 140px); }
             .catalog-product-image { height:90px; }
-            .payment-dialog.is-receipt-preview[open] { width:calc(100% - 24px); }
+            .payment-dialog.is-receipt-preview[open] { max-width:760px; width:calc(100% - 24px); }
             .payment-dialog.is-receipt-preview .payment-dialog-header { flex-wrap:wrap; }
             .receipt-printer-header { margin-left:auto; }
             .receipt-preview-viewport { border-radius:16px; }
@@ -2201,7 +2281,7 @@
             .customer-qr-dialog { padding:15px; }
             #customer-qr-reader video { max-height:58vh !important; }
             .customer-qr-frame { height:58%; width:72%; }
-            .payment-dialog.is-receipt-preview[open] { border-radius:22px; max-height:94vh; padding:15px; width:calc(100% - 18px); }
+            .payment-dialog.is-receipt-preview[open] { border-radius:22px; max-height:96vh; padding:12px; width:calc(100% - 18px); }
             .payment-dialog.is-receipt-preview .payment-dialog-header { gap:8px; margin-bottom:10px; }
             .payment-dialog.is-receipt-preview .payment-dialog-header h2 { font-size:1.55rem; }
             .receipt-preview-subtitle { font-size:.82rem; }
@@ -2223,7 +2303,7 @@
             .receipt-paper-table .receipt-paper-total th,.receipt-paper-table .receipt-paper-total td { font-size:1rem; }
             .receipt-preview-tools-row { gap:8px; }
             .receipt-preview-actions { gap:7px; }
-            .back-to-checkout-button,.payment-dialog.is-receipt-preview .complete-sale-button { font-size:.68rem; padding:11px 8px; }
+            .back-to-checkout-button,.payment-dialog.is-receipt-preview .complete-sale-button { font-size:.64rem; min-height:34px; padding:7px 6px; }
             .payment-dialog.is-receipt-preview .cart-footnote { font-size:.62rem; }
         }
         @media(prefers-reduced-motion:reduce) {

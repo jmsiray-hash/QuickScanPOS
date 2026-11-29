@@ -85,6 +85,22 @@ class CashierDashboardController extends Controller
         ]);
     }
 
+    public function salesSummary(Request $request): JsonResponse
+    {
+        $start = today()->startOfDay();
+        $end = today()->endOfDay();
+        $revenue = Sale::query()
+            ->where('user_id', $request->user()->id)
+            ->where('status', 'completed')
+            ->whereBetween('created_at', [$start, $end])
+            ->sum('total');
+
+        return response()->json([
+            'date' => today()->toDateString(),
+            'revenue' => (float) $revenue,
+        ]);
+    }
+
     public function salesReport(Request $request): JsonResponse
     {
         $validated = $request->validate([
