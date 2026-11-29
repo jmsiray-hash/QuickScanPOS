@@ -330,7 +330,22 @@
                     </p>
                 @endunless
                 <p id="payment-error" class="payment-error" role="alert" hidden></p>
-                <p id="payment-success" class="payment-success" role="status" hidden></p>
+                <section id="payment-success" class="payment-success" role="status" aria-label="Completed sale receipt" hidden>
+                    <div id="receipt-preview-content" class="receipt-preview-content"></div>
+                    <div class="receipt-printer-controls">
+                        <label for="receipt-paper-width">Paper width</label>
+                        <select id="receipt-paper-width">
+                            <option value="52">52 mm</option>
+                            <option value="80" selected>80 mm</option>
+                        </select>
+                    </div>
+                    <p id="printer-status" class="printer-status" role="status" aria-live="polite">
+                        Print searches for a permitted Bluetooth thermal printer. The browser may ask you to choose one.
+                    </p>
+                    <a id="open-full-receipt" class="receipt-browser-link" href="#" target="_blank" rel="noopener">
+                        Open full receipt / browser print
+                    </a>
+                </section>
                 <button id="complete-sale" class="complete-sale-button" type="button">
                     Complete payment · ₱<span id="payment-total">0.00</span>
                 </button>
@@ -414,6 +429,10 @@
             const cashReceivedInput = document.getElementById('cash-received');
             const cashChange = document.getElementById('cash-change');
             const paymentError = document.getElementById('payment-error');
+            const printerStatus = document.getElementById('printer-status');
+            const receiptPaperWidth = document.getElementById('receipt-paper-width');
+            let printerDevice = null;
+            let printerCharacteristic = null;
             const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
             })[char]);
@@ -444,6 +463,70 @@
                 } else {
                     inform(text, true);
                 }
+            }
+            function renderReceiptPreview(receipt) {
+                const details = [
+                    ['Date', receipt.created_at],
+                    ['Cashier', receipt.cashier],
+                    ['Sale number', '#' + receipt.id],
+                    ['Customer', receipt.customer_name || 'Walk-in customer'],
+                    ['Payment', String(receipt.payment_method || '').toUpperCase()],
+                ];
+                if (receipt.payment_reference) details.push(['Payment reference', receipt.payment_reference]);
+                if (receipt.cash_received !== null) {
+                    details.push(['Cash received', money(receipt.cash_received)]);
+                    details.push(['Change', money(receipt.change_due)]);
+                }
+                if (receipt.special_discount_type) {
+                    details.push([
+                        String(receipt.special_discount_type).toUpperCase() + ' ID',
+                        receipt.special_discount_id_number || '',
+                    ]);
+                }
+
+                const detailMarkup = details.map(([label, value]) =>
+                    `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`
+                ).join('');
+                const itemMarkup = (receipt.items || []).map(item => `
+                    <tr>
+                        <td>${escapeHtml(item.name)}${item.is_promo ? ' <strong class="receipt-promo-tag">PROMO</strong>' : ''}</td>
+                        <td>${escapeHtml(item.barcode || '')}</td>
+                        <td>${Number(item.quantity)}</td>
+                        <td>${money(item.promo_unit_price ?? item.unit_price)}</td>
+                        <td>${Number(item.discount_amount || 0) > 0 ? '−' + money(item.discount_amount) : '—'}</td>
+                        <td>${money(item.line_total)}</td>
+                    </tr>
+                `).join('');
+
+                return `
+                    <article class="receipt-paper">
+                        <header class="receipt-paper-header">
+                            <h3>${escapeHtml(receipt.store_name || receipt.store || 'QuickScan POS')}</h3>
+                            ${receipt.store_address ? `<p>${escapeHtml(receipt.store_address)}</p>` : ''}
+                            <h4>Sales receipt #${Number(receipt.id)}</h4>
+                        </header>
+                        <dl class="receipt-paper-details">${detailMarkup}</dl>
+                        <div class="receipt-paper-table-wrap">
+                            <table class="receipt-paper-table">
+                                <thead><tr><th>Item</th><th>Barcode</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>Line total</th></tr></thead>
+                                <tbody>${itemMarkup}</tbody>
+                                <tfoot>
+                                    <tr><th colspan="5">Subtotal</th><td>${money(receipt.subtotal)}</td></tr>
+                                    <tr><th colspan="5">Tax</th><td>${money(receipt.tax)}</td></tr>
+                                    <tr><th colspan="5">Discount</th><td>${money(receipt.discount)}</td></tr>
+                                    <tr class="receipt-paper-total"><th colspan="5">Total</th><td>${money(receipt.total)}</td></tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                        <p class="receipt-paper-thanks">Thank you for shopping with us.</p>
+                    </article>
+                `;
+            }
+            function setPrinterStatus(message, isError = false) {
+                if (!printerStatus) return;
+                printerStatus.textContent = message;
+                printerStatus.classList.toggle('is-error', isError);
+                printerStatus.classList.toggle('is-success', !isError);
             }
             function showRegisterFeedback(text, isError = false) {
                 const feedback = document.getElementById('register-feedback');
@@ -791,13 +874,12 @@
                     if (walletFields) walletFields.hidden = true;
                     if (paymentError) paymentError.hidden = true;
                     const paymentSuccess = document.getElementById('payment-success');
-                    setTextContent(paymentSuccess,
-                        `Sale #${completedSale.sale_id} · Paid ${money(completedSale.receipt.total)} by ${completedSale.receipt.payment_method.toUpperCase()}`
-                        + (completedSale.receipt.cash_received === null ? '' : ` · Change ${money(completedSale.receipt.change_due)}`)
-                        + (completedSale.customer_cart_url
-                            ? ' · Receipt displayed on the customer Scan & Go QR.'
-                            : ` · Customer: ${completedSale.receipt.customer_name || 'Walk-in customer'}.`));
+                    const receiptPreview = document.getElementById('receipt-preview-content');
+                    if (receiptPreview) receiptPreview.innerHTML = renderReceiptPreview(completedSale.receipt);
+                    const fullReceiptLink = document.getElementById('open-full-receipt');
+                    if (fullReceiptLink) fullReceiptLink.href = completedSale.receipt_url;
                     if (paymentSuccess) paymentSuccess.hidden = false;
+                    setPrinterStatus('Print searches for an authorized Bluetooth printer. The browser may ask you to choose one.');
                     button.disabled = false;
                     button.textContent = 'Print receipt';
                     button.setAttribute('aria-busy', 'false');
@@ -1245,10 +1327,180 @@
                 if (paymentMethod === 'cash') cashReceivedInput?.focus();
                 else if (['gcash', 'maya'].includes(paymentMethod)) document.getElementById('payment-reference')?.focus();
             });
-            function printReceipt(receiptUrl) {
-                const receipt = new URL(receiptUrl, window.location.href);
-                receipt.searchParams.set('print', '1');
-                window.open(receipt.toString(), '_blank', 'noopener');
+            function ascii(value) {
+                return String(value ?? '')
+                    .normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '')
+                    .replace(/[^\x20-\x7E]/g, '?');
+            }
+            function wrapReceiptText(value, width) {
+                const words = ascii(value).split(/\s+/);
+                const lines = [];
+                let line = '';
+                for (const word of words) {
+                    if (!word) continue;
+                    if (word.length > width) {
+                        if (line) lines.push(line);
+                        line = '';
+                        for (let offset = 0; offset < word.length; offset += width) {
+                            lines.push(word.slice(offset, offset + width));
+                        }
+                    } else if (line && line.length + word.length + 1 > width) {
+                        lines.push(line);
+                        line = word;
+                    } else {
+                        line = line ? line + ' ' + word : word;
+                    }
+                }
+                if (line) lines.push(line);
+                return lines;
+            }
+            function receiptColumns(left, right, width) {
+                const leftWidth = Math.max(0, width - right.length - 1);
+                return ascii(left).slice(0, leftWidth).padEnd(leftWidth) + ' ' + right;
+            }
+            function makeReceiptBytes(receipt) {
+                const width = Number(receiptPaperWidth?.value) === 52 ? 32 : 48;
+                const rule = '-'.repeat(width);
+                const lines = [
+                    '\x1B@',
+                    '\x1Ba\x01',
+                    '\x1BE\x01',
+                    ascii(receipt.store_name || receipt.store || 'QuickScan POS'),
+                    ...wrapReceiptText(receipt.store_address || '', width),
+                    'SALES RECEIPT',
+                    '\x1BE\x00',
+                    '\x1Ba\x00',
+                    '',
+                    'Sale #' + receipt.id,
+                    ascii(receipt.created_at),
+                    'Cashier: ' + ascii(receipt.cashier),
+                    'Customer: ' + ascii(receipt.customer_name || 'Walk-in customer'),
+                    'Payment: ' + ascii(String(receipt.payment_method || '').toUpperCase()),
+                    receipt.special_discount_type
+                        ? ascii(String(receipt.special_discount_type).toUpperCase() + ' ID: ' + receipt.special_discount_id_number)
+                        : '',
+                    receipt.payment_reference ? 'Reference: ' + ascii(receipt.payment_reference) : '',
+                    receipt.cash_received !== null ? 'Cash received: PHP ' + Number(receipt.cash_received).toFixed(2) : '',
+                    receipt.cash_received !== null ? 'Change: PHP ' + Number(receipt.change_due).toFixed(2) : '',
+                    rule,
+                ];
+                for (const item of receipt.items || []) {
+                    lines.push(...wrapReceiptText(item.name + (item.is_promo ? ' [PROMO]' : ''), width));
+                    lines.push(receiptColumns(
+                        Number(item.quantity) + ' x PHP ' + Number(item.promo_unit_price ?? item.unit_price).toFixed(2),
+                        Number(item.line_total).toFixed(2),
+                        width,
+                    ));
+                    if (Number(item.discount_amount || 0) > 0) {
+                        lines.push(receiptColumns('Discount', '-' + Number(item.discount_amount).toFixed(2), width));
+                    }
+                }
+                lines.push(
+                    rule,
+                    receiptColumns('Subtotal', 'PHP ' + Number(receipt.subtotal).toFixed(2), width),
+                    receiptColumns('Tax', 'PHP ' + Number(receipt.tax).toFixed(2), width),
+                    receiptColumns('Discount', 'PHP ' + Number(receipt.discount).toFixed(2), width),
+                    '\x1BE\x01',
+                    receiptColumns('TOTAL', 'PHP ' + Number(receipt.total).toFixed(2), width),
+                    '\x1BE\x00',
+                    rule,
+                    '',
+                    '\x1Ba\x01',
+                    'Thank you for shopping!',
+                    '\x1Ba\x00',
+                    '\x1Bd\x03',
+                );
+                return new TextEncoder().encode(lines.join('\n') + '\n');
+            }
+            function resetPrinterConnection() {
+                printerDevice = null;
+                printerCharacteristic = null;
+            }
+            async function connectPrinterDevice(device) {
+                if (!device?.gatt) throw new Error('This device does not provide a BLE GATT connection.');
+                const server = device.gatt.connected ? device.gatt : await device.gatt.connect();
+                for (const service of await server.getPrimaryServices()) {
+                    const writable = (await service.getCharacteristics()).find(characteristic =>
+                        characteristic.properties.write || characteristic.properties.writeWithoutResponse,
+                    );
+                    if (writable) {
+                        printerDevice = device;
+                        printerCharacteristic = writable;
+                        device.addEventListener('gattserverdisconnected', resetPrinterConnection, { once: true });
+                        return;
+                    }
+                }
+                device.gatt.disconnect();
+                throw new Error('No writable BLE printer service was found. Use a BLE ESC/POS-compatible thermal printer.');
+            }
+            async function findBluetoothPrinter() {
+                if (!navigator.bluetooth) {
+                    throw new Error('Bluetooth printing requires Chrome or Edge over HTTPS and a BLE thermal printer. Open the full receipt for browser printing.');
+                }
+                if (printerDevice?.gatt?.connected && printerCharacteristic) return;
+
+                const optionalServices = [
+                    '000018f0-0000-1000-8000-00805f9b34fb',
+                    '0000ffe0-0000-1000-8000-00805f9b34fb',
+                    '0000ffe5-0000-1000-8000-00805f9b34fb',
+                    '0000ff00-0000-1000-8000-00805f9b34fb',
+                    '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+                ];
+                let lastConnectionError = null;
+                if (typeof navigator.bluetooth.getDevices === 'function') {
+                    try {
+                        for (const device of await navigator.bluetooth.getDevices()) {
+                            try {
+                                await connectPrinterDevice(device);
+                                return;
+                            } catch (error) {
+                                lastConnectionError = error;
+                            }
+                        }
+                    } catch (error) {
+                        lastConnectionError = error;
+                    }
+                }
+                try {
+                    const device = await navigator.bluetooth.requestDevice({
+                        acceptAllDevices: true,
+                        optionalServices,
+                    });
+                    await connectPrinterDevice(device);
+                } catch (error) {
+                    if (error?.name === 'NotFoundError' && lastConnectionError) throw lastConnectionError;
+                    throw error;
+                }
+            }
+            async function printReceiptToBluetooth(receipt) {
+                const button = document.getElementById('complete-sale');
+                button.disabled = true;
+                button.setAttribute('aria-busy', 'true');
+                try {
+                    setPrinterStatus('Searching for an authorized Bluetooth printer…');
+                    await findBluetoothPrinter();
+                    setPrinterStatus('Connected to ' + (printerDevice.name || 'Bluetooth printer') + '. Sending receipt…');
+                    const bytes = makeReceiptBytes(receipt);
+                    const chunkSize = 20;
+                    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+                        const chunk = bytes.slice(offset, offset + chunkSize);
+                        if (printerCharacteristic.properties.writeWithoutResponse) {
+                            await printerCharacteristic.writeValueWithoutResponse(chunk);
+                            await new Promise(resolve => window.setTimeout(resolve, 12));
+                        } else if (printerCharacteristic.writeValueWithResponse) {
+                            await printerCharacteristic.writeValueWithResponse(chunk);
+                        } else {
+                            await printerCharacteristic.writeValue(chunk);
+                        }
+                    }
+                    setPrinterStatus('Receipt sent to ' + (printerDevice.name || 'Bluetooth printer') + '.');
+                } catch (error) {
+                    setPrinterStatus(error.message || 'Could not connect to or print on the Bluetooth printer.', true);
+                } finally {
+                    button.disabled = false;
+                    button.setAttribute('aria-busy', 'false');
+                }
             }
             document.getElementById('close-payment-dialog').addEventListener('click', () => paymentDialog.close());
             paymentDialog.addEventListener('click', event => {
@@ -1256,7 +1508,7 @@
             });
             document.getElementById('complete-sale').addEventListener('click', async () => {
                 if (completedSale) {
-                    printReceipt(completedSale.receipt_url);
+                    await printReceiptToBluetooth(completedSale.receipt);
                     return;
                 }
                 if (submitting) return;
@@ -1615,7 +1867,7 @@
         #cashier-phone-status { color:#176d62; font-size:.78rem; text-align:center; }
         #cashier-phone-link { display:block; font-size:.78rem; text-align:center; }
         #cashier-phone-link[hidden] { display:none; }
-        .payment-dialog { background:linear-gradient(155deg,#fff,#f1f8f6); border:1px solid #cadeda; border-radius:16px; box-shadow:0 24px 80px rgba(0,0,0,.45); color:#20373d; margin:auto; max-width:520px; padding:22px; width:calc(100% - 32px); }
+        .payment-dialog { background:linear-gradient(155deg,#fff,#f1f8f6); border:1px solid #cadeda; border-radius:16px; box-shadow:0 24px 80px rgba(0,0,0,.45); color:#20373d; margin:auto; max-height:92vh; max-width:900px; overflow-y:auto; padding:22px; width:calc(100% - 32px); }
         .payment-dialog::backdrop { background:rgba(2,8,15,.76); backdrop-filter:blur(5px); }
         .payment-dialog-header { align-items:flex-start; display:flex; justify-content:space-between; }
         .payment-dialog-header h2 { color:#20373d; font-size:1.25rem; margin:0; }
@@ -1633,6 +1885,32 @@
         .payment-dialog .payment-options { grid-template-columns:repeat(4,minmax(0,1fr)); }
         .payment-dialog .payment-detail label { color:#40565c; }
         .payment-dialog .payment-detail input { font:inherit; padding:10px; }
+        .payment-success[hidden] { display:none; }
+        .receipt-preview-content { margin:14px 0; }
+        .receipt-paper { background:#fff; border:1px solid #dce7e5; border-radius:8px; color:#20373d; padding:22px; }
+        .receipt-paper-header { text-align:center; }
+        .receipt-paper-header h3 { color:#0d746b; font-size:1.35rem; margin:0; }
+        .receipt-paper-header p { color:#53686e; margin:5px 0; white-space:pre-line; }
+        .receipt-paper-header h4 { color:#0d746b; font-size:1rem; margin:16px 0 0; text-transform:uppercase; }
+        .receipt-paper-details { display:grid; gap:12px 18px; grid-template-columns:repeat(4,minmax(0,1fr)); margin:18px 0 22px; }
+        .receipt-paper-details dt { color:#71848a; font-size:.72rem; font-weight:700; }
+        .receipt-paper-details dd { color:#20373d; font-size:.78rem; font-weight:800; margin:3px 0 0; overflow-wrap:anywhere; }
+        .receipt-paper-table-wrap { overflow-x:auto; }
+        .receipt-paper-table { border-collapse:collapse; font-size:.72rem; min-width:620px; width:100%; }
+        .receipt-paper-table th,.receipt-paper-table td { border-bottom:1px solid #e1ebe9; padding:9px 7px; text-align:left; }
+        .receipt-paper-table thead th { background:#effaf7; color:#0d746b; font-size:.65rem; text-transform:uppercase; }
+        .receipt-paper-table td:nth-child(n+3),.receipt-paper-table tfoot td { font-variant-numeric:tabular-nums; white-space:nowrap; }
+        .receipt-paper-table tfoot th { color:#53686e; text-align:right; }
+        .receipt-paper-table .receipt-paper-total th,.receipt-paper-table .receipt-paper-total td { border-top:2px solid #b9d8d1; color:#0d746b; font-size:.9rem; font-weight:900; }
+        .receipt-promo-tag { background:#fef3c7; border-radius:4px; color:#805b09; font-size:.6rem; padding:2px 4px; }
+        .receipt-paper-thanks { color:#71848a; margin:20px 0 0; text-align:center; }
+        .receipt-printer-controls { align-items:center; display:flex; gap:8px; justify-content:flex-end; }
+        .receipt-printer-controls label { color:#43585e; font-size:.76rem; font-weight:700; }
+        .receipt-printer-controls select { background:#fff; border:1px solid #c8d9d7; border-radius:6px; color:#263b40; font:inherit; padding:7px; }
+        .printer-status { background:#eff6f5; border-radius:6px; color:#526a6e; font-size:.76rem; margin:8px 0; padding:9px 11px; }
+        .printer-status.is-success { background:#dcfce7; color:#166534; }
+        .printer-status.is-error { background:#fee2e2; color:#991b1b; }
+        .receipt-browser-link { color:#087d70; display:inline-block; font-size:.76rem; font-weight:700; margin:2px 0; }
         .payment-dialog .payment-detail p { color:#078675; }
         .payment-dialog .shift-required-note,.payment-dialog .cart-footnote { color:#63777d; }
         .cashier-action-tray { align-items:center; background:linear-gradient(100deg,#10212c,#132936); border:1px solid #2b4351; border-radius:10px; box-shadow:0 10px 24px rgba(0,0,0,.2); display:flex; flex:none; flex-wrap:wrap; gap:6px; grid-column:1; grid-row:2; justify-content:flex-start; margin:0; min-width:0; padding:5px; }

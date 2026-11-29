@@ -194,7 +194,12 @@ class SalesAndInventoryTest extends TestCase
         ->assertSee("setTextContent(document.getElementById('payment-dialog-subtotal'), money(totals.subtotal));", false)
         ->assertSee('Array.isArray(cart?.items) ? cart.items : []', false)
         ->assertSee("button.textContent = 'Print receipt';", false)
-        ->assertSee("printReceipt(completedSale.receipt_url);", false)
+        ->assertSee('await printReceiptToBluetooth(completedSale.receipt);', false)
+        ->assertSee('id="receipt-preview-content" class="receipt-preview-content"', false)
+        ->assertSee('function renderReceiptPreview(receipt)', false)
+        ->assertSee("navigator.bluetooth.requestDevice({", false)
+        ->assertSee("printerCharacteristic.writeValueWithoutResponse(chunk)", false)
+        ->assertSee('id="open-full-receipt" class="receipt-browser-link"', false)
         ->assertDontSee('sale-complete-dialog', false)
         ->assertSee("cashReceivedInput?.addEventListener('input', handleCashReceivedChange);", false)
         ->assertSee("cashReceivedInput?.addEventListener('change', handleCashReceivedChange);", false)
@@ -216,7 +221,7 @@ class SalesAndInventoryTest extends TestCase
         ->assertSee("if (paymentMethod === 'cash' && (dueCents <= 0 || cashReceivedCents < dueCents))", false)
         ->assertSee('id="payment-dialog-title">Choose payment method', false)
         ->assertSee('id="complete-sale" class="complete-sale-button" type="button"', false)
-        ->assertSee("receipt.searchParams.set('print', '1');", false)
+        ->assertSee('fullReceiptLink.href = completedSale.receipt_url;', false)
         ->assertSee('if (completedSale) {', false)
         ->assertSee('.catalog-view-switch { display:none; }', false)
         ->assertSee("Today's sales", false)
@@ -390,6 +395,7 @@ class SalesAndInventoryTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('receipt.change_due', 8)
             ->assertJsonPath('receipt.customer_name', 'Walk-in customer')
+            ->assertJsonPath('receipt.items.0.barcode', 'SHIFT-REQ-1')
             ->assertJsonPath('customer_cart_url', null);
         $this->assertDatabaseHas('sales', [
             'id' => $checkout->json('sale_id'),

@@ -616,6 +616,7 @@ class PosController extends Controller
                 'change_due' => (float) $sale->change_due,
                 'items' => $sale->items->map(static fn ($item): array => [
                     'name' => $item->product_name,
+                    'barcode' => $item->barcode,
                     'quantity' => $item->quantity,
                     'unit_price' => (float) $item->unit_price,
                     'promo_unit_price' => $item->promo_unit_price === null ? null : (float) $item->promo_unit_price,
