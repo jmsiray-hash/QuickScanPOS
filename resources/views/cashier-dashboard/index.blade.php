@@ -12,32 +12,31 @@
                 <img class="cashier-brand-logo" src="{{ asset('images/quickscanpos-logo.png') }}" alt="">
                 <h1>QuickScan POS Register</h1>
             </div>
-            <div class="cashier-topbar-actions">
+            <div class="cashier-topbar-actions{{ !$activeShift ? ' has-open-shift-form' : '' }}">
                 @if ($activeShift)
                     <span class="shift-open-inline">
                         Shift started {{ $activeShift->opened_at->format('M j, g:i A') }} · Opening fund ₱{{ number_format($activeShift->opening_cash, 2) }}
                     </span>
+                @else
+                    <form method="POST" action="{{ route('pos.shift.open') }}" class="shift-open-form">
+                        @csrf
+                        <input type="hidden" name="cashier_dashboard" value="1">
+                        <div>
+                            <strong>Open your cashier shift</strong>
+                            <p>Enter the opening cash fund before accepting payments.</p>
+                        </div>
+                        <label for="cashier-opening-fund">Opening fund (₱)</label>
+                        <input id="cashier-opening-fund" name="opening_cash" type="number" step="0.01" min="0" required>
+                        @error('opening_cash')<p class="shift-form-error">{{ $message }}</p>@enderror
+                        <button class="cashier-primary-button" type="submit">Open Shift</button>
+                    </form>
                 @endif
             </div>
         </header>
 
-        @if (!$activeShift)
-            <form method="POST" action="{{ route('pos.shift.open') }}" class="shift-open-form">
-                @csrf
-                <input type="hidden" name="cashier_dashboard" value="1">
-                <div>
-                    <strong>Open your cashier shift</strong>
-                    <p>Enter the opening cash fund before accepting payments.</p>
-                </div>
-                <label for="cashier-opening-fund">Opening fund (₱)</label>
-                <input id="cashier-opening-fund" name="opening_cash" type="number" step="0.01" min="0" required>
-                @error('opening_cash')<p class="shift-form-error">{{ $message }}</p>@enderror
-                <button class="cashier-primary-button" type="submit">Open Shift</button>
-            </form>
-        @endif
-
         <div id="cashier-notice" class="sr-only" role="status" aria-live="polite"></div>
 
+        <div class="cashier-register-layout">
         <div class="cashier-workspace">
             <section class="catalog-pane">
                 <div class="catalog-view-switch" role="tablist" aria-label="Cashier dashboard views">
@@ -269,6 +268,7 @@
                 </div>
             </details>
         </nav>
+        </div>
 
         <dialog id="clear-cart-dialog" class="clear-cart-dialog" aria-labelledby="clear-cart-title">
             <h2 id="clear-cart-title">Clear this cart?</h2>
@@ -1337,11 +1337,12 @@
         .cashier-app .pagination a { color:#d5e0e9; }
         .cashier-app { display:flex; flex:1; flex-direction:column; min-height:0; }
         .cashier-topbar { align-items:center; display:flex; flex:none; gap:10px; justify-content:space-between; margin-bottom:7px; min-height:38px; }
-        .cashier-title-group { align-items:center; display:flex; flex:1; gap:8px; min-width:155px; white-space:nowrap; }
+        .cashier-title-group { align-items:center; display:flex; flex:none; gap:8px; min-width:155px; white-space:nowrap; }
         .cashier-brand-logo { background:#fff; border:1px solid #405363; border-radius:7px; flex:none; height:30px; object-fit:cover; width:30px; }
         .cashier-kicker { color:#74e4d3; font-size:.56rem; font-weight:800; letter-spacing:.1em; margin:0; }
         .cashier-topbar h1 { color:#f8fafc; font-size:1.2rem; letter-spacing:-.035em; margin:0; }
         .cashier-topbar-actions { align-items:center; display:flex; flex:none; gap:6px; white-space:nowrap; }
+        .cashier-topbar-actions.has-open-shift-form { flex:1; min-width:0; }
         .shift-open-inline { color:#8edbc9; font-size:.62rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
         .cashier-shift-state { align-items:center; border:1px solid #334155; border-radius:999px; display:flex; font-size:.63rem; font-weight:800; gap:7px; padding:7px 11px; }
         .cashier-shift-state.is-open { background:#0f2c2d; border-color:#115e59; color:#99f6e4; }
@@ -1361,8 +1362,8 @@
         .store-settings-menu-link:hover { background:#254451; }
         .shift-dot { background:#34d399; border-radius:50%; height:8px; width:8px; }
         .is-closed .shift-dot { background:#f59e0b; }
-        .shift-open-form { align-items:center; background:#172a38; border:1px solid #385366; border-radius:8px; display:flex; flex:none; flex-wrap:wrap; gap:8px; margin-bottom:8px; padding:7px 10px; }
-        .shift-open-form div { flex:1; min-width:160px; }
+        .shift-open-form { align-items:center; background:#172a38; border:1px solid #385366; border-radius:8px; display:flex; flex:1; flex-wrap:wrap; gap:8px; margin:0; min-width:0; padding:7px 10px; white-space:normal; }
+        .shift-open-form div { flex:1; min-width:120px; }
         .shift-open-form p { color:#aab8c5; font-size:.7rem; margin:0; }
         .shift-open-form strong,.shift-open-form label { font-size:.75rem; }
         .shift-open-form input,.payment-detail input,.discount-panel input,.discount-panel select { background:#101e2a; border:1px solid #3c5264; border-radius:6px; color:#f8fafc; font:inherit; min-width:0; padding:6px 8px; }
@@ -1382,7 +1383,8 @@
         .cashier-primary-button:hover,.cashier-primary-button:focus { background:#0d887c; }
         .cashier-primary-button:disabled { background:#425360; cursor:not-allowed; }
         .cashier-secondary-button { background:#263b4e; border:1px solid #42576b; }
-        .cashier-workspace { align-items:stretch; display:grid; flex:1; gap:16px; grid-template-columns:minmax(0,1.55fr) minmax(390px,1fr); min-height:0; }
+        .cashier-register-layout { display:grid; flex:1; gap:9px 16px; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; min-height:0; }
+        .cashier-workspace { display:contents; }
         .catalog-pane,.cart-pane { background:linear-gradient(145deg,rgba(20,34,47,.97),rgba(14,26,37,.98)); border:1px solid #294051; border-radius:13px; box-shadow:0 18px 42px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.025); min-height:0; min-width:0; }
         .catalog-pane { display:flex; flex-direction:column; overflow:hidden; padding:14px; }
         .catalog-view { display:flex; flex:1; flex-direction:column; min-height:0; }
@@ -1453,7 +1455,7 @@
         .cart-empty span { color:#88aaa4; font-size:2rem; }
         .cart-empty strong { color:#30484e; font-size:.95rem; }
         .cart-empty small { font-size:.82rem; }
-        .cart-lines { flex:0 1 390px; height:390px; max-height:50vh; min-height:120px; overflow-y:auto; }
+        .cart-lines { flex:1 1 0; height:auto; max-height:none; min-height:180px; overflow-y:auto; }
         .cart-lines[hidden] { display:none; }
         .cart-line { align-items:flex-start; background:rgba(239,247,245,.75); border-bottom:1px solid #dce9e7; display:flex; gap:12px; justify-content:space-between; min-height:76px; padding:8px 10px; }
         .cart-line-main { min-width:0; }
@@ -1537,8 +1539,8 @@
         .payment-dialog .payment-detail input { font:inherit; padding:10px; }
         .payment-dialog .payment-detail p { color:#078675; }
         .payment-dialog .shift-required-note,.payment-dialog .cart-footnote { color:#63777d; }
-        .cashier-action-tray { align-items:center; background:linear-gradient(100deg,#10212c,#132936); border:1px solid #2b4351; border-radius:10px; box-shadow:0 10px 24px rgba(0,0,0,.2); display:flex; flex:none; gap:6px; justify-content:center; margin-top:9px; padding:5px; }
-        .tray-action { align-items:center; background:transparent; border:1px solid transparent; border-radius:7px; color:#aebdc8; cursor:pointer; display:flex; font:inherit; font-size:.65rem; gap:6px; justify-content:center; min-width:105px; padding:6px 10px; text-decoration:none; }
+        .cashier-action-tray { align-items:center; background:linear-gradient(100deg,#10212c,#132936); border:1px solid #2b4351; border-radius:10px; box-shadow:0 10px 24px rgba(0,0,0,.2); display:flex; flex:none; flex-wrap:wrap; gap:6px; grid-column:1; grid-row:2; justify-content:flex-start; margin:0; min-width:0; padding:5px; }
+        .tray-action { align-items:center; background:transparent; border:1px solid transparent; border-radius:7px; color:#aebdc8; cursor:pointer; display:flex; flex:none; font:inherit; font-size:.65rem; gap:6px; justify-content:center; min-width:105px; padding:6px 10px; text-decoration:none; }
         .tray-action>span:first-child { color:#70deca; font-size:.95rem; }
         .tray-action:hover,.tray-action.is-selected { background:#1b3441; border-color:#335161; color:#f0f8fa; }
         .tray-action-primary { background:linear-gradient(110deg,#16a991,#0e8178); color:#fff; font-weight:800; }
@@ -1642,8 +1644,11 @@
         .sales-report-empty p { font-size:.62rem; margin:2px 0; }
         .sr-only { height:1px; margin:-1px; overflow:hidden; position:absolute; width:1px; clip:rect(0,0,0,0); }
         @media(max-width:1100px) and (min-width:741px) {
-            .cashier-workspace { grid-template-columns:minmax(0,1.3fr) minmax(360px,1fr); }
+            .cashier-register-layout { grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); }
             .product-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+            .register-tool-row { flex-wrap:wrap; }
+            .register-tool-row input { flex-basis:100%; }
+            .register-tool-row .cashier-primary-button,.register-tool-row .cashier-secondary-button { flex:1; }
         }
         @media(max-height:700px) and (min-width:741px) {
             .cashier-topbar { margin-bottom:4px; min-height:36px; }
@@ -1657,8 +1662,8 @@
             .payment-section { margin-top:5px; padding-top:5px; }
         }
         @media(max-width:1100px) {
-            .cashier-title-group { align-items:flex-start; flex-direction:column; gap:0; }
-            .cashier-topbar { align-items:flex-start; }
+            .cashier-title-group { gap:6px; }
+            .cashier-topbar { align-items:center; }
         }
         @media(max-width:740px) {
             body.cashier-app-body { height:auto; min-height:100vh; overflow:auto; }
@@ -1666,7 +1671,9 @@
             .cashier-app-shell .site-content { height:auto; min-height:calc(100vh - 130px); overflow:visible; padding:12px; }
             .cashier-app-main { height:auto; min-height:calc(100vh - 54px); overflow:visible; }
             .cashier-app { min-height:calc(100vh - 54px); }
-            .cashier-workspace { flex:none; grid-template-columns:1fr; }
+            .cashier-register-layout { display:flex; flex-direction:column; }
+            .cashier-workspace { display:grid; flex:none; grid-template-columns:1fr; }
+            .cashier-topbar-actions.has-open-shift-form { flex-basis:100%; }
             .cashier-app.mobile-cart-focus .cashier-workspace { display:block; }
             .cashier-app.mobile-cart-focus .catalog-pane,.cashier-app.mobile-report-focus .cart-pane { display:none; }
             .catalog-pane { max-height:65vh; min-height:360px; }
@@ -1705,7 +1712,7 @@
             .catalog-view-switch { overflow-x:auto; }
             .catalog-view-tab { flex:none; }
             .cashier-action-tray { bottom:0; justify-content:space-around; margin:8px -2px 0; position:sticky; z-index:5; }
-            .cashier-action-tray { justify-content:flex-start; overflow-x:auto; }
+            .cashier-action-tray { flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; }
             .tray-action { flex:0 0 68px; min-width:68px; padding:7px 2px; }
             .tray-action span:last-child { font-size:.57rem; }
             .tray-action-products { flex:0 0 34px; min-width:34px; }
