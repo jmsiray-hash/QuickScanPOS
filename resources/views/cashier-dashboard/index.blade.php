@@ -334,11 +334,14 @@
                     <input id="payment-reference" type="text" maxlength="100" autocomplete="off" placeholder="Enter reference number">
                 </div>
                 @unless ($activeShift)
-                    <p class="shift-required-note">Open your shift to enable payment.</p>
+                    <p class="shift-required-note">
+                        Open your shift before completing payment.
+                        <button id="open-shift-from-payment" class="open-shift-from-payment" type="button">Open shift</button>
+                    </p>
                 @endunless
                 <p id="payment-error" class="payment-error" role="alert" hidden></p>
                 <p id="payment-success" class="payment-success" role="status" hidden></p>
-                <button id="complete-sale" class="complete-sale-button" type="button" @disabled(!$activeShift)>
+                <button id="complete-sale" class="complete-sale-button" type="button">
                     Complete payment · ₱<span id="payment-total">0.00</span>
                 </button>
                 <p class="cart-footnote">Payments are recorded to your open cashier shift.</p>
@@ -790,13 +793,7 @@
                     : cashCents >= dueCents
                         ? 'Change: ' + money((cashCents - dueCents) / 100)
                         : 'Amount still needed: ' + money((dueCents - cashCents) / 100);
-                const ready = paymentMethod === 'cash'
-                    ? cashCents >= dueCents && dueCents > 0
-                    : (!['gcash', 'maya'].includes(paymentMethod) || document.getElementById('payment-reference').value.trim() !== '');
-                button.disabled =
-                    !hasOpenShift || !cart?.items?.length || !ready
-                    || (discountType !== '' && (!discountId || !hasEligibleItems))
-                    || submitting || paymentRefreshInProgress;
+                button.disabled = !cart?.items?.length || submitting || paymentRefreshInProgress;
                 button.textContent = paymentRefreshInProgress
                     ? 'Refreshing cart…'
                     : (submitting ? 'Processing payment…' : 'Complete payment · ₱' + due.toFixed(2));
@@ -1180,6 +1177,13 @@
             document.getElementById('cash-received').addEventListener('input', updatePaymentState);
             document.getElementById('cash-received').addEventListener('change', updatePaymentState);
             document.getElementById('payment-reference').addEventListener('input', updatePaymentState);
+            const openShiftFromPayment = document.getElementById('open-shift-from-payment');
+            if (openShiftFromPayment) {
+                openShiftFromPayment.addEventListener('click', () => {
+                    paymentDialog.close();
+                    document.getElementById('cashier-opening-fund')?.focus();
+                });
+            }
             openPaymentDialogButton.addEventListener('click', async () => {
                 if (paymentDialog.open) return;
                 document.getElementById('payment-error').hidden = true;
@@ -1220,6 +1224,48 @@
                     return;
                 }
                 if (submitting) return;
+                const paymentError = document.getElementById('payment-error');
+                const cashReceivedInput = document.getElementById('cash-received');
+                const paymentReferenceInput = document.getElementById('payment-reference');
+                const dueCents = Math.round(paymentTotals().total * 100);
+                const cashReceivedCents = Math.round(Number(cashReceivedInput.value || 0) * 100);
+
+                if (!cart?.items?.length) {
+                    paymentError.textContent = 'Add at least one product before completing payment.';
+                    paymentError.hidden = false;
+                    return;
+                }
+                if (!hasOpenShift) {
+                    paymentError.textContent = 'Open your cashier shift before completing payment.';
+                    paymentError.hidden = false;
+                    return;
+                }
+                if (paymentMethod === 'cash' && (dueCents <= 0 || cashReceivedCents < dueCents)) {
+                    paymentError.textContent = 'Cash received must be at least ' + money(dueCents / 100) + '.';
+                    paymentError.hidden = false;
+                    cashReceivedInput.focus();
+                    return;
+                }
+                if (['gcash', 'maya'].includes(paymentMethod) && !paymentReferenceInput.value.trim()) {
+                    paymentError.textContent = 'Enter the payment reference number before completing payment.';
+                    paymentError.hidden = false;
+                    paymentReferenceInput.focus();
+                    return;
+                }
+                const discountType = document.getElementById('discount-type').value;
+                const discountId = document.getElementById('discount-id');
+                const hasEligibleItems = Boolean(cart.items.some(item => item.senior_pwd_eligible && !item.is_promo));
+                if (discountType && (!discountId.value.trim() || !hasEligibleItems)) {
+                    paymentError.textContent = !hasEligibleItems
+                        ? 'No cart items are eligible for this Senior/PWD discount.'
+                        : 'Enter the Senior/PWD ID before completing payment.';
+                    paymentError.hidden = false;
+                    document.getElementById('discount-panel').hidden = false;
+                    document.getElementById('open-discount').setAttribute('aria-expanded', 'true');
+                    discountId.focus();
+                    return;
+                }
+                paymentError.hidden = true;
                 submitting = true;
                 updatePaymentState();
                 try {
