@@ -417,7 +417,6 @@
             let completedSale = null;
 
             const money = value => '₱' + Number(value || 0).toFixed(2);
-            const amount = value => Number.isFinite(Number(value)) ? Number(value) : null;
             const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
             })[char]);
@@ -705,14 +704,18 @@
                 if (!items.length) return { subtotal: 0, total: 0, discount: 0, tax: 0 };
 
                 const vatDivider = 1 + Number(vatRate || 0) / 100;
-                const fallbackSubtotal = items.reduce((sum, item) => {
+                const sumItemCents = field => items.reduce(
+                    (sum, item) => sum + Math.round(Number(item[field] || 0) * 100),
+                    0,
+                );
+                const subtotalCents = items.reduce((sum, item) => {
                     const base = Number(item.unit_price || 0) * Number(item.quantity || 0) / vatDivider;
-                    return sum + Math.round(base * 100) / 100;
+                    return sum + Math.round(base * 100);
                 }, 0);
-                const subtotal = amount(cart.subtotal) ?? fallbackSubtotal;
-                let total = amount(cart.total) ?? items.reduce((sum, item) => sum + Number(item.line_total || 0), 0);
-                let discount = amount(cart.discount) ?? items.reduce((sum, item) => sum + Number(item.discount_amount || 0), 0);
-                let tax = amount(cart.tax) ?? items.reduce((sum, item) => sum + Number(item.tax_amount || 0), 0);
+                const subtotal = subtotalCents / 100;
+                let total = sumItemCents('line_total') / 100;
+                let discount = sumItemCents('discount_amount') / 100;
+                let tax = sumItemCents('tax_amount') / 100;
                 if (document.getElementById('discount-type').value) {
                     for (const item of cart.items) {
                         if (!item.senior_pwd_eligible || item.is_promo) continue;
@@ -732,12 +735,12 @@
                 };
             }
             function renderPaymentSummary(totals) {
+                document.getElementById('payment-button-total').textContent = money(totals.total);
                 document.getElementById('cart-subtotal').textContent = money(totals.subtotal);
                 document.getElementById('cart-discount').textContent = '−' + money(totals.discount);
                 document.getElementById('cart-tax').textContent = money(totals.tax);
                 document.getElementById('cart-total').textContent = money(totals.total);
                 document.getElementById('payment-total').textContent = totals.total.toFixed(2);
-                document.getElementById('payment-button-total').textContent = money(totals.total);
                 document.getElementById('payment-dialog-total').textContent = money(totals.total);
                 document.getElementById('payment-dialog-subtotal').textContent = money(totals.subtotal);
                 document.getElementById('payment-dialog-discount').textContent = '−' + money(totals.discount);

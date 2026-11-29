@@ -140,6 +140,14 @@ class SalesAndInventoryTest extends TestCase
 
         $this->postJson(route('pos.cart.update'), [
             'product_id' => $product->id,
+            'quantity' => 2,
+        ])->assertOk()
+            ->assertJsonPath('cart.items.0.quantity', 2)
+            ->assertJsonPath('cart.items.0.line_total', 4)
+            ->assertJsonPath('cart.total', 4);
+
+        $this->postJson(route('pos.cart.update'), [
+            'product_id' => $product->id,
             'quantity' => 9,
         ])->assertUnprocessable();
     }
