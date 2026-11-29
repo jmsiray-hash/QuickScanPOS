@@ -418,6 +418,9 @@
             const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
             })[char]);
+            const setTextContent = (element, text) => {
+                if (element) element.textContent = text;
+            };
             async function request(url, method = 'GET', data = null) {
                 const options = { method, headers: { Accept: 'application/json' } };
                 if (method !== 'GET') {
@@ -431,21 +434,25 @@
                 return result;
             }
             function inform(text, isError = false) {
-                notice.textContent = text;
-                notice.setAttribute('aria-live', isError ? 'assertive' : 'polite');
+                setTextContent(notice, text);
+                notice?.setAttribute('aria-live', isError ? 'assertive' : 'polite');
                 if (isError) console.error(text);
+            }
+            function showPaymentError(text) {
+                if (paymentError) {
+                    paymentError.textContent = text;
+                    paymentError.hidden = false;
+                } else {
+                    inform(text, true);
+                }
             }
             function showRegisterFeedback(text, isError = false) {
                 const feedback = document.getElementById('register-feedback');
-                if (isError && text === "Cannot set properties of null (setting 'textContent')") {
-                    feedback.hidden = true;
-                    feedback.textContent = '';
-                    inform(text, true);
-                    return;
+                if (feedback) {
+                    feedback.textContent = text;
+                    feedback.className = 'register-feedback' + (isError ? ' is-error' : ' is-success');
+                    feedback.hidden = false;
                 }
-                feedback.textContent = text;
-                feedback.className = 'register-feedback' + (isError ? ' is-error' : ' is-success');
-                feedback.hidden = false;
                 inform(text, isError);
             }
             function renderScanReports(reports, todayCount) {
@@ -720,7 +727,7 @@
                 let total = sumItemCents('line_total') / 100;
                 let discount = sumItemCents('discount_amount') / 100;
                 let tax = sumItemCents('tax_amount') / 100;
-                if (document.getElementById('discount-type').value) {
+                if (document.getElementById('discount-type')?.value) {
                     for (const item of cart.items) {
                         if (!item.senior_pwd_eligible || item.is_promo) continue;
                         const base = Number(item.unit_price) * Number(item.quantity) / vatDivider;
@@ -739,18 +746,20 @@
                 };
             }
             function renderPaymentSummary(totals) {
-                document.getElementById('payment-button-total').textContent = money(totals.total);
-                document.getElementById('cart-subtotal').textContent = money(totals.subtotal);
-                document.getElementById('cart-discount').textContent = '−' + money(totals.discount);
-                document.getElementById('cart-tax').textContent = money(totals.tax);
-                document.getElementById('cart-total').textContent = money(totals.total);
-                document.getElementById('payment-total').textContent = totals.total.toFixed(2);
-                document.getElementById('payment-dialog-total').textContent = money(totals.total);
-                document.getElementById('payment-dialog-subtotal').textContent = money(totals.subtotal);
-                document.getElementById('payment-dialog-discount').textContent = '−' + money(totals.discount);
-                document.getElementById('payment-dialog-tax').textContent = money(totals.tax);
+                setTextContent(document.getElementById('payment-button-total'), money(totals.total));
+                setTextContent(document.getElementById('cart-subtotal'), money(totals.subtotal));
+                setTextContent(document.getElementById('cart-discount'), '−' + money(totals.discount));
+                setTextContent(document.getElementById('cart-tax'), money(totals.tax));
+                setTextContent(document.getElementById('cart-total'), money(totals.total));
+                setTextContent(document.getElementById('payment-total'), totals.total.toFixed(2));
+                setTextContent(document.getElementById('payment-dialog-total'), money(totals.total));
+                setTextContent(document.getElementById('payment-dialog-subtotal'), money(totals.subtotal));
+                setTextContent(document.getElementById('payment-dialog-discount'), '−' + money(totals.discount));
+                setTextContent(document.getElementById('payment-dialog-tax'), money(totals.tax));
             }
             function updateCashChange() {
+                if (!cashReceivedInput || !cashChange) return;
+
                 const cashValue = cashReceivedInput.value.trim();
                 if (!cashValue) {
                     cashChange.textContent = 'Enter the amount received.';
@@ -767,31 +776,38 @@
                 const totals = paymentTotals();
                 const due = totals.total;
                 const button = document.getElementById('complete-sale');
+                if (!button) return;
+
                 if (completedSale) {
-                    document.getElementById('payment-dialog-total').textContent = money(completedSale.receipt.total);
-                    document.getElementById('payment-dialog-subtotal').textContent = money(completedSale.receipt.subtotal);
-                    document.getElementById('payment-dialog-discount').textContent = '−' + money(completedSale.receipt.discount);
-                    document.getElementById('payment-dialog-tax').textContent = money(completedSale.receipt.tax);
-                    document.getElementById('payment-dialog-title').textContent = 'Payment complete';
-                    document.querySelector('.payment-options').hidden = true;
-                    document.getElementById('cash-payment-fields').hidden = true;
-                    document.getElementById('wallet-payment-fields').hidden = true;
-                    document.getElementById('payment-error').hidden = true;
-                    document.getElementById('payment-success').textContent =
+                    setTextContent(document.getElementById('payment-dialog-total'), money(completedSale.receipt.total));
+                    setTextContent(document.getElementById('payment-dialog-subtotal'), money(completedSale.receipt.subtotal));
+                    setTextContent(document.getElementById('payment-dialog-discount'), '−' + money(completedSale.receipt.discount));
+                    setTextContent(document.getElementById('payment-dialog-tax'), money(completedSale.receipt.tax));
+                    setTextContent(document.getElementById('payment-dialog-title'), 'Payment complete');
+                    const paymentOptions = document.querySelector('.payment-options');
+                    if (paymentOptions) paymentOptions.hidden = true;
+                    const cashFields = document.getElementById('cash-payment-fields');
+                    if (cashFields) cashFields.hidden = true;
+                    const walletFields = document.getElementById('wallet-payment-fields');
+                    if (walletFields) walletFields.hidden = true;
+                    if (paymentError) paymentError.hidden = true;
+                    const paymentSuccess = document.getElementById('payment-success');
+                    setTextContent(paymentSuccess,
                         `Sale #${completedSale.sale_id} · Paid ${money(completedSale.receipt.total)} by ${completedSale.receipt.payment_method.toUpperCase()}`
                         + (completedSale.receipt.cash_received === null ? '' : ` · Change ${money(completedSale.receipt.change_due)}`)
                         + (completedSale.customer_cart_url
                             ? ' · Receipt displayed on the customer Scan & Go QR.'
-                            : ` · Customer: ${completedSale.receipt.customer_name || 'Walk-in customer'}.`);
-                    document.getElementById('payment-success').hidden = false;
+                            : ` · Customer: ${completedSale.receipt.customer_name || 'Walk-in customer'}.`));
+                    if (paymentSuccess) paymentSuccess.hidden = false;
                     button.disabled = false;
                     button.textContent = 'Print receipt';
                     button.setAttribute('aria-busy', 'false');
-                    document.getElementById('payment-empty-message').hidden = true;
+                    const emptyMessage = document.getElementById('payment-empty-message');
+                    if (emptyMessage) emptyMessage.hidden = true;
                     return;
                 }
-                const discountType = document.getElementById('discount-type').value;
-                const discountId = document.getElementById('discount-id').value.trim();
+                const discountType = document.getElementById('discount-type')?.value || '';
+                const discountId = document.getElementById('discount-id')?.value.trim() || '';
                 const hasEligibleItems = Boolean(cart?.items?.some(item => item.senior_pwd_eligible && !item.is_promo));
                 renderPaymentSummary(totals);
                 updateCashChange();
@@ -800,21 +816,29 @@
                     ? 'Refreshing cart…'
                     : (submitting ? 'Processing payment…' : 'Complete payment · ₱' + due.toFixed(2));
                 button.setAttribute('aria-busy', String(submitting));
-                document.getElementById('payment-empty-message').hidden = Boolean(cart?.items?.length);
-                document.getElementById('discount-id').disabled = discountType === '' || !hasEligibleItems;
-                document.getElementById('discount-id').placeholder = hasEligibleItems
-                    ? 'Enter Senior/PWD ID'
-                    : 'No eligible item in cart';
+                const emptyMessage = document.getElementById('payment-empty-message');
+                if (emptyMessage) emptyMessage.hidden = Boolean(cart?.items?.length);
+                const discountIdInput = document.getElementById('discount-id');
+                if (discountIdInput) {
+                    discountIdInput.disabled = discountType === '' || !hasEligibleItems;
+                    discountIdInput.placeholder = hasEligibleItems
+                        ? 'Enter Senior/PWD ID'
+                        : 'No eligible item in cart';
+                }
             }
             function renderCart(nextCart) {
                 cart = nextCart;
                 if (completedSale && cart.items?.length) {
                     completedSale = null;
-                    document.getElementById('payment-dialog-title').textContent = 'Choose payment method';
-                    document.querySelector('.payment-options').hidden = false;
-                    document.getElementById('cash-payment-fields').hidden = paymentMethod !== 'cash';
-                    document.getElementById('wallet-payment-fields').hidden = !['gcash', 'maya'].includes(paymentMethod);
-                    document.getElementById('payment-success').hidden = true;
+                    setTextContent(document.getElementById('payment-dialog-title'), 'Choose payment method');
+                    const paymentOptions = document.querySelector('.payment-options');
+                    if (paymentOptions) paymentOptions.hidden = false;
+                    const cashFields = document.getElementById('cash-payment-fields');
+                    if (cashFields) cashFields.hidden = paymentMethod !== 'cash';
+                    const walletFields = document.getElementById('wallet-payment-fields');
+                    if (walletFields) walletFields.hidden = !['gcash', 'maya'].includes(paymentMethod);
+                    const paymentSuccess = document.getElementById('payment-success');
+                    if (paymentSuccess) paymentSuccess.hidden = true;
                 }
                 const items = cart.items || [];
                 emptyState.hidden = items.length > 0;
@@ -1171,19 +1195,21 @@
                 button.addEventListener('click', () => {
                     paymentMethod = button.dataset.method;
                     document.querySelectorAll('.payment-option').forEach(option => option.classList.toggle('selected', option === button));
-                    document.getElementById('cash-payment-fields').hidden = paymentMethod !== 'cash';
-                    document.getElementById('wallet-payment-fields').hidden = !['gcash', 'maya'].includes(paymentMethod);
+                    const cashFields = document.getElementById('cash-payment-fields');
+                    if (cashFields) cashFields.hidden = paymentMethod !== 'cash';
+                    const walletFields = document.getElementById('wallet-payment-fields');
+                    if (walletFields) walletFields.hidden = !['gcash', 'maya'].includes(paymentMethod);
                     updatePaymentState();
                 });
             });
             function handleCashReceivedChange() {
-                paymentError.hidden = true;
+                if (paymentError) paymentError.hidden = true;
                 updateCashChange();
                 updatePaymentState();
             }
-            cashReceivedInput.addEventListener('input', handleCashReceivedChange);
-            cashReceivedInput.addEventListener('change', handleCashReceivedChange);
-            document.getElementById('payment-reference').addEventListener('input', updatePaymentState);
+            cashReceivedInput?.addEventListener('input', handleCashReceivedChange);
+            cashReceivedInput?.addEventListener('change', handleCashReceivedChange);
+            document.getElementById('payment-reference')?.addEventListener('input', updatePaymentState);
             const openShiftFromPayment = document.getElementById('open-shift-from-payment');
             if (openShiftFromPayment) {
                 openShiftFromPayment.addEventListener('click', () => {
@@ -1193,17 +1219,16 @@
             }
             openPaymentDialogButton.addEventListener('click', async () => {
                 if (paymentDialog.open) return;
-                document.getElementById('payment-error').hidden = true;
+                if (paymentError) paymentError.hidden = true;
                 paymentDialog.showModal();
                 paymentRefreshInProgress = true;
                 updatePaymentState();
-                if (paymentMethod === 'cash') document.getElementById('cash-received').focus();
-                else if (['gcash', 'maya'].includes(paymentMethod)) document.getElementById('payment-reference').focus();
+                if (paymentMethod === 'cash') cashReceivedInput?.focus();
+                else if (['gcash', 'maya'].includes(paymentMethod)) document.getElementById('payment-reference')?.focus();
                 try {
                     await refreshCart();
                 } catch (error) {
-                    document.getElementById('payment-error').textContent = error.message || 'Could not refresh the cart totals.';
-                    document.getElementById('payment-error').hidden = false;
+                    showPaymentError(error.message || 'Could not refresh the cart totals.');
                 } finally {
                     paymentRefreshInProgress = false;
                     updatePaymentState();
@@ -1224,76 +1249,74 @@
                     return;
                 }
                 if (submitting) return;
-                const paymentError = document.getElementById('payment-error');
                 const cashReceivedInput = document.getElementById('cash-received');
                 const paymentReferenceInput = document.getElementById('payment-reference');
                 const dueCents = Math.round(paymentTotals().total * 100);
-                const cashReceivedCents = Math.round(Number(cashReceivedInput.value || 0) * 100);
+                const cashReceivedCents = Math.round(Number(cashReceivedInput?.value || 0) * 100);
 
                 if (!cart?.items?.length) {
-                    paymentError.textContent = 'Add at least one product before completing payment.';
-                    paymentError.hidden = false;
+                    showPaymentError('Add at least one product before completing payment.');
                     return;
                 }
                 if (!hasOpenShift) {
-                    paymentError.textContent = 'Open your cashier shift before completing payment.';
-                    paymentError.hidden = false;
+                    showPaymentError('Open your cashier shift before completing payment.');
                     return;
                 }
                 if (paymentMethod === 'cash' && (dueCents <= 0 || cashReceivedCents < dueCents)) {
-                    paymentError.textContent = 'Cash received must be at least ' + money(dueCents / 100) + '.';
-                    paymentError.hidden = false;
-                    cashReceivedInput.focus();
+                    showPaymentError('Cash received must be at least ' + money(dueCents / 100) + '.');
+                    cashReceivedInput?.focus();
                     return;
                 }
-                if (['gcash', 'maya'].includes(paymentMethod) && !paymentReferenceInput.value.trim()) {
-                    paymentError.textContent = 'Enter the payment reference number before completing payment.';
-                    paymentError.hidden = false;
-                    paymentReferenceInput.focus();
+                if (['gcash', 'maya'].includes(paymentMethod) && !paymentReferenceInput?.value.trim()) {
+                    showPaymentError('Enter the payment reference number before completing payment.');
+                    paymentReferenceInput?.focus();
                     return;
                 }
-                const discountType = document.getElementById('discount-type').value;
+                const discountType = document.getElementById('discount-type')?.value || '';
                 const discountId = document.getElementById('discount-id');
                 const hasEligibleItems = Boolean(cart.items.some(item => item.senior_pwd_eligible && !item.is_promo));
-                if (discountType && (!discountId.value.trim() || !hasEligibleItems)) {
-                    paymentError.textContent = !hasEligibleItems
+                if (discountType && (!discountId?.value.trim() || !hasEligibleItems)) {
+                    showPaymentError(!hasEligibleItems
                         ? 'No cart items are eligible for this Senior/PWD discount.'
-                        : 'Enter the Senior/PWD ID before completing payment.';
-                    paymentError.hidden = false;
-                    document.getElementById('discount-panel').hidden = false;
-                    document.getElementById('open-discount').setAttribute('aria-expanded', 'true');
-                    discountId.focus();
+                        : 'Enter the Senior/PWD ID before completing payment.');
+                    const discountPanel = document.getElementById('discount-panel');
+                    if (discountPanel) discountPanel.hidden = false;
+                    document.getElementById('open-discount')?.setAttribute('aria-expanded', 'true');
+                    discountId?.focus();
                     return;
                 }
-                paymentError.hidden = true;
+                if (paymentError) paymentError.hidden = true;
                 submitting = true;
                 updatePaymentState();
                 try {
                     const result = await request(@json(route('pos.checkout')), 'POST', {
                         payment_method: paymentMethod,
-                        cash_received: paymentMethod === 'cash' ? document.getElementById('cash-received').value : null,
+                        cash_received: paymentMethod === 'cash' ? cashReceivedInput?.value : null,
                         payment_reference: ['gcash', 'maya'].includes(paymentMethod)
                             ? document.getElementById('payment-reference').value.trim()
                             : null,
-                        special_discount_type: document.getElementById('discount-type').value || null,
-                        special_discount_id_number: document.getElementById('discount-id').value.trim() || null,
+                        special_discount_type: document.getElementById('discount-type')?.value || null,
+                        special_discount_id_number: document.getElementById('discount-id')?.value.trim() || null,
                     });
                     completedSale = result;
                     renderCart(result.cart);
-                    document.getElementById('cash-received').value = '';
-                    document.getElementById('payment-reference').value = '';
-                    document.getElementById('discount-type').value = '';
-                    document.getElementById('discount-id').value = '';
-                    document.getElementById('discount-panel').hidden = true;
+                    if (cashReceivedInput) cashReceivedInput.value = '';
+                    if (paymentReferenceInput) paymentReferenceInput.value = '';
+                    const discountTypeInput = document.getElementById('discount-type');
+                    if (discountTypeInput) discountTypeInput.value = '';
+                    const discountIdInput = document.getElementById('discount-id');
+                    if (discountIdInput) discountIdInput.value = '';
+                    const discountPanel = document.getElementById('discount-panel');
+                    if (discountPanel) discountPanel.hidden = true;
                     document.getElementById('open-discount').setAttribute('aria-expanded', 'false');
                     paymentMethod = 'cash';
                     document.querySelectorAll('.payment-option').forEach(option => option.classList.toggle('selected', option.dataset.method === 'cash'));
-                    document.getElementById('cash-payment-fields').hidden = false;
-                    document.getElementById('wallet-payment-fields').hidden = true;
+                    const cashFields = document.getElementById('cash-payment-fields');
+                    if (cashFields) cashFields.hidden = false;
+                    const walletFields = document.getElementById('wallet-payment-fields');
+                    if (walletFields) walletFields.hidden = true;
                 } catch (error) {
-                    document.getElementById('payment-error').textContent = error.message || 'Payment failed. Your cart is still available; correct the issue and try again.';
-                    document.getElementById('payment-error').hidden = false;
-                    inform(error.message, true);
+                    showPaymentError(error.message || 'Payment failed. Your cart is still available; correct the issue and try again.');
                 } finally {
                     submitting = false;
                     updatePaymentState();
