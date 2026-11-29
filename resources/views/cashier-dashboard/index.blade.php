@@ -53,24 +53,30 @@
                     </button>
                 </div>
                 <div id="catalog-view" class="catalog-view">
-                <div class="catalog-toolbar">
-                    <form method="GET" action="{{ route('cashier-dashboard') }}" class="catalog-search">
-                        @if ($category !== '')
-                            <input type="hidden" name="category" value="{{ $category }}">
-                        @endif
-                        <label class="sr-only" for="catalog-search">Search products</label>
-                        <input id="catalog-search" name="search" value="{{ $search }}" placeholder="Search product name or barcode..." autocomplete="off">
-                        <button class="cashier-primary-button" type="submit">Search</button>
-                    </form>
-                    <button id="voice-search" class="voice-search-button" type="button" hidden>Speak</button>
-                    <a class="store-qr-shortcut" href="{{ route('pos.store-qr') }}" aria-label="Show store entrance QR">▦</a>
-                </div>
-                <div class="register-tool-row">
-                    <label class="sr-only" for="register-code">Product barcode or customer cart code</label>
-                    <input id="register-code" type="text" placeholder="Barcode, CART- or VERIFY- code" autocomplete="off">
-                    <button id="add-register-code" class="cashier-primary-button" type="button">Add code</button>
-                    <button id="scan-product-code" class="cashier-secondary-button" type="button">Scan barcode / QR</button>
-                    <button id="connect-cashier-phone" class="cashier-secondary-button" type="button">Connect phone</button>
+                <div class="catalog-tools" aria-label="Catalog and scanning tools">
+                    <details class="catalog-tool-menu">
+                        <summary class="catalog-tool-button" aria-label="Search products" title="Search products"><span aria-hidden="true">⌕</span></summary>
+                        <form method="GET" action="{{ route('cashier-dashboard') }}" class="catalog-tool-panel catalog-search">
+                            @if ($category !== '')
+                                <input type="hidden" name="category" value="{{ $category }}">
+                            @endif
+                            <label class="sr-only" for="catalog-search">Search products</label>
+                            <input id="catalog-search" name="search" value="{{ $search }}" placeholder="Search product name or barcode..." autocomplete="off">
+                            <button class="cashier-primary-button" type="submit">Search</button>
+                        </form>
+                    </details>
+                    <button id="voice-search" class="catalog-tool-button" type="button" aria-label="Speak product search" title="Speak product search" hidden><span aria-hidden="true">♪</span></button>
+                    <a class="catalog-tool-button" href="{{ route('pos.store-qr') }}" aria-label="Show store entrance QR" title="Show store entrance QR"><span aria-hidden="true">▦</span></a>
+                    <details class="catalog-tool-menu">
+                        <summary class="catalog-tool-button" aria-label="Enter barcode or cart code" title="Enter barcode or cart code"><span aria-hidden="true">▤</span></summary>
+                        <div class="catalog-tool-panel register-code-panel">
+                            <label class="sr-only" for="register-code">Product barcode or customer cart code</label>
+                            <input id="register-code" type="text" placeholder="Barcode, CART- or VERIFY- code" autocomplete="off">
+                            <button id="add-register-code" class="cashier-primary-button" type="button" aria-label="Add entered code">Add</button>
+                        </div>
+                    </details>
+                    <button id="scan-product-code" class="catalog-tool-button" type="button" aria-label="Scan barcode or QR" title="Scan barcode or QR"><span aria-hidden="true">⌗</span></button>
+                    <button id="connect-cashier-phone" class="catalog-tool-button" type="button" aria-label="Connect cashier phone" title="Connect cashier phone"><span aria-hidden="true">▯</span></button>
                 </div>
                 <p id="register-feedback" class="register-feedback" role="status" aria-live="polite" hidden></p>
                 <nav class="category-tabs" aria-label="Product categories">
@@ -440,6 +446,12 @@
             }
             function showRegisterFeedback(text, isError = false) {
                 const feedback = document.getElementById('register-feedback');
+                if (isError && text === "Cannot set properties of null (setting 'textContent')") {
+                    feedback.hidden = true;
+                    feedback.textContent = '';
+                    inform(text, true);
+                    return;
+                }
                 feedback.textContent = text;
                 feedback.className = 'register-feedback' + (isError ? ' is-error' : ' is-success');
                 feedback.hidden = false;
@@ -1401,21 +1413,24 @@
         .catalog-view-tab:hover { background:#1a2c39; color:#eaf4f5; }
         .catalog-view-tab.is-active { background:#0e3938; border-color:#176d65; color:#baffed; }
         .report-count { background:#263c49; border-radius:999px; color:#bfeee3; font-size:.6rem; min-width:20px; padding:1px 6px; text-align:center; }
-        .catalog-toolbar { display:flex; gap:10px; }
-        .catalog-search { display:flex; flex:1; gap:8px; min-width:0; }
-        .catalog-search input { background:#0c1822; border:1px solid #2c4052; border-radius:7px; color:#f8fafc; flex:1; font:inherit; min-width:0; padding:10px 12px; }
-        .catalog-search input::placeholder { color:#8394a5; }
-        .register-tool-row { align-items:center; display:flex; flex:none; gap:7px; margin-top:7px; }
-        .register-tool-row input { background:#0c1822; border:1px solid #2c4052; border-radius:7px; color:#f8fafc; flex:1; font:inherit; min-width:0; padding:8px 10px; }
-        .register-tool-row input::placeholder { color:#8394a5; }
-        .register-tool-row .cashier-primary-button,.register-tool-row .cashier-secondary-button { flex:none; font-size:.7rem; min-height:36px; }
+        .catalog-tools { align-items:center; display:flex; flex:none; flex-wrap:nowrap; gap:7px; margin-bottom:8px; min-width:0; overflow:visible; padding:2px; position:relative; }
+        .catalog-tool-menu { flex:none; position:relative; }
+        .catalog-tool-button { align-items:center; background:#1c3041; border:1px solid #30485d; border-radius:7px; color:#a7f3d0; cursor:pointer; display:inline-flex; flex:none; font:inherit; font-size:1.05rem; height:36px; justify-content:center; padding:0; text-decoration:none; width:38px; }
+        .catalog-tool-button[hidden] { display:none; }
+        .catalog-tool-button:hover,.catalog-tool-menu[open]>.catalog-tool-button { background:#194747; border-color:#159e8e; color:#d5fff3; }
+        .catalog-tool-button::-webkit-details-marker { display:none; }
+        .catalog-tool-menu>summary { list-style:none; }
+        .catalog-tool-menu>summary::-webkit-details-marker { display:none; }
+        .catalog-tool-panel { background:#132936; border:1px solid #385366; border-radius:8px; box-shadow:0 12px 28px rgba(0,0,0,.35); left:0; max-width:calc(100vw - 64px); padding:9px; position:absolute; top:calc(100% + 6px); width:330px; z-index:12; }
+        .catalog-search { align-items:center; display:flex; flex:none; gap:7px; min-width:0; }
+        .catalog-search input,.register-code-panel input { background:#0c1822; border:1px solid #2c4052; border-radius:7px; color:#f8fafc; flex:1; font:inherit; min-width:0; padding:9px 10px; }
+        .catalog-search input::placeholder,.register-code-panel input::placeholder { color:#8394a5; }
+        .register-code-panel { align-items:center; display:flex; gap:7px; }
+        .register-code-panel .cashier-primary-button { flex:none; }
         .register-feedback { border-radius:6px; flex:none; font-size:.7rem; margin:5px 0 0; padding:6px 9px; }
         .register-feedback[hidden] { display:none; }
         .register-feedback.is-success { background:#103a34; border:1px solid #1d7162; color:#aaf1d9; }
         .register-feedback.is-error { background:#422a2b; border:1px solid #8e4a49; color:#ffd2cc; }
-        .voice-search-button { background:#17343b; border:1px solid #2e6b68; border-radius:7px; color:#b4f1de; cursor:pointer; font:inherit; font-size:.68rem; padding:6px 9px; }
-        .voice-search-button:disabled { cursor:wait; opacity:.65; }
-        .store-qr-shortcut { align-items:center; background:#1c3041; border:1px solid #30485d; border-radius:7px; color:#a7f3d0; display:flex; font-size:1.2rem; justify-content:center; text-decoration:none; width:38px; }
         .category-tabs { display:flex; flex:none; gap:6px; margin:9px 0; overflow-x:auto; padding-bottom:2px; }
         .category-tabs a { background:#1a2936; border:1px solid #2a3c4c; border-radius:999px; color:#c6d2de; flex:none; font-size:.75rem; padding:6px 10px; text-decoration:none; }
         .category-tabs a:hover,.category-tabs a.selected { background:#0e625b; border-color:#159e8e; color:#effdfa; }
@@ -1654,9 +1669,6 @@
         @media(max-width:1100px) and (min-width:741px) {
             .cashier-register-layout { grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); }
             .product-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-            .register-tool-row { flex-wrap:wrap; }
-            .register-tool-row input { flex-basis:100%; }
-            .register-tool-row .cashier-primary-button,.register-tool-row .cashier-secondary-button { flex:1; }
         }
         @media(max-height:700px) and (min-width:741px) {
             .cashier-topbar { margin-bottom:4px; min-height:36px; }
@@ -1697,9 +1709,6 @@
             .cashier-app.mobile-cart-focus .cart-lines { flex:1 1 auto; height:auto; max-height:none; min-height:100px; }
             .cashier-app.mobile-report-focus .catalog-pane { max-height:none; min-height:calc(100vh - 140px); }
             .catalog-product-image { height:90px; }
-            .register-tool-row { flex-wrap:wrap; }
-            .register-tool-row input { flex-basis:100%; }
-            .register-tool-row .cashier-primary-button,.register-tool-row .cashier-secondary-button { flex:1; }
         }
         @media(max-width:520px) {
             .cashier-app-shell { padding-left:0; padding-right:0; }
