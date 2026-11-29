@@ -294,9 +294,17 @@
 
         <dialog id="payment-dialog" class="payment-dialog" aria-labelledby="payment-dialog-title">
             <header class="payment-dialog-header">
-                <div>
+                <div class="payment-dialog-heading">
                     <p class="cashier-kicker">CHECKOUT</p>
                     <h2 id="payment-dialog-title">Choose payment method</h2>
+                    <p id="receipt-preview-subtitle" class="receipt-preview-subtitle" hidden>Thermal receipt preview</p>
+                </div>
+                <div id="receipt-printer-header" class="receipt-printer-header" hidden>
+                    <span class="printer-connection-badge">
+                        <span class="printer-connection-dot" aria-hidden="true"></span>
+                        <span id="printer-connection-label">No printer connected</span>
+                    </span>
+                    <button id="connect-bluetooth-printer" class="printer-connect-button" type="button" aria-label="Connect Bluetooth printer" title="Connect Bluetooth printer">↻</button>
                 </div>
                 <button id="close-payment-dialog" class="payment-dialog-close" type="button" aria-label="Close payment">×</button>
             </header>
@@ -331,24 +339,33 @@
                 @endunless
                 <p id="payment-error" class="payment-error" role="alert" hidden></p>
                 <section id="payment-success" class="payment-success" role="status" aria-label="Completed sale receipt" hidden>
-                    <div id="receipt-preview-content" class="receipt-preview-content"></div>
-                    <div class="receipt-printer-controls">
-                        <label for="receipt-paper-width">Paper width</label>
-                        <select id="receipt-paper-width">
-                            <option value="52">52 mm</option>
-                            <option value="80" selected>80 mm</option>
-                        </select>
+                    <div id="receipt-preview-viewport" class="receipt-preview-viewport">
+                        <div id="receipt-preview-content" class="receipt-preview-content"></div>
                     </div>
+                    <div class="receipt-preview-tools">
+                        <div class="receipt-preview-tools-row">
+                            <a id="open-full-receipt" class="receipt-browser-link" href="#" target="_blank" rel="noopener">
+                                Open browser print
+                            </a>
+                            <div class="receipt-printer-controls">
+                                <label for="receipt-paper-width">Paper width</label>
+                                <select id="receipt-paper-width">
+                                    <option value="52">52 mm</option>
+                                    <option value="80" selected>80 mm</option>
+                                </select>
+                            </div>
+                        </div>
                     <p id="printer-status" class="printer-status" role="status" aria-live="polite">
                         Print searches for a permitted Bluetooth thermal printer. The browser may ask you to choose one.
                     </p>
-                    <a id="open-full-receipt" class="receipt-browser-link" href="#" target="_blank" rel="noopener">
-                        Open full receipt / browser print
-                    </a>
+                    </div>
                 </section>
-                <button id="complete-sale" class="complete-sale-button" type="button">
-                    Complete payment · ₱<span id="payment-total">0.00</span>
-                </button>
+                <div class="receipt-preview-actions">
+                    <button id="back-to-checkout" class="back-to-checkout-button" type="button" hidden>Back to checkout</button>
+                    <button id="complete-sale" class="complete-sale-button" type="button">
+                        Complete payment · ₱<span id="payment-total">0.00</span>
+                    </button>
+                </div>
                 <p class="cart-footnote">Payments are recorded to your open cashier shift.</p>
             </section>
         </dialog>
@@ -430,6 +447,8 @@
             const cashChange = document.getElementById('cash-change');
             const paymentError = document.getElementById('payment-error');
             const printerStatus = document.getElementById('printer-status');
+            const printerConnectionLabel = document.getElementById('printer-connection-label');
+            const printerConnectionBadge = document.querySelector('.printer-connection-badge');
             const receiptPaperWidth = document.getElementById('receipt-paper-width');
             let printerDevice = null;
             let printerCharacteristic = null;
@@ -489,11 +508,13 @@
                 ).join('');
                 const itemMarkup = (receipt.items || []).map(item => `
                     <tr>
-                        <td>${escapeHtml(item.name)}${item.is_promo ? ' <strong class="receipt-promo-tag">PROMO</strong>' : ''}</td>
-                        <td>${escapeHtml(item.barcode || '')}</td>
-                        <td>${Number(item.quantity)}</td>
+                        <td>
+                            <strong>${escapeHtml(item.name)}${item.is_promo ? ' <span class="receipt-promo-tag">PROMO</span>' : ''}</strong>
+                            ${item.barcode ? `<small>Barcode: ${escapeHtml(item.barcode)}</small>` : ''}
+                            ${Number(item.discount_amount || 0) > 0 ? `<small>Discount: −${money(item.discount_amount)}</small>` : ''}
+                        </td>
                         <td>${money(item.promo_unit_price ?? item.unit_price)}</td>
-                        <td>${Number(item.discount_amount || 0) > 0 ? '−' + money(item.discount_amount) : '—'}</td>
+                        <td>×${Number(item.quantity)}</td>
                         <td>${money(item.line_total)}</td>
                     </tr>
                 `).join('');
@@ -503,18 +524,18 @@
                         <header class="receipt-paper-header">
                             <h3>${escapeHtml(receipt.store_name || receipt.store || 'QuickScan POS')}</h3>
                             ${receipt.store_address ? `<p>${escapeHtml(receipt.store_address)}</p>` : ''}
-                            <h4>Sales receipt #${Number(receipt.id)}</h4>
+                            <h4>Sales receipt</h4>
                         </header>
                         <dl class="receipt-paper-details">${detailMarkup}</dl>
                         <div class="receipt-paper-table-wrap">
                             <table class="receipt-paper-table">
-                                <thead><tr><th>Item</th><th>Barcode</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>Line total</th></tr></thead>
+                                <thead><tr><th>Description</th><th>Rate</th><th>Qty</th><th>Amount</th></tr></thead>
                                 <tbody>${itemMarkup}</tbody>
                                 <tfoot>
-                                    <tr><th colspan="5">Subtotal</th><td>${money(receipt.subtotal)}</td></tr>
-                                    <tr><th colspan="5">Tax</th><td>${money(receipt.tax)}</td></tr>
-                                    <tr><th colspan="5">Discount</th><td>${money(receipt.discount)}</td></tr>
-                                    <tr class="receipt-paper-total"><th colspan="5">Total</th><td>${money(receipt.total)}</td></tr>
+                                    <tr><th colspan="3">Items subtotal</th><td>${money(receipt.subtotal)}</td></tr>
+                                    <tr><th colspan="3">Tax</th><td>${money(receipt.tax)}</td></tr>
+                                    <tr><th colspan="3">Discount</th><td>${money(receipt.discount)}</td></tr>
+                                    <tr class="receipt-paper-total"><th colspan="3">Total</th><td>${money(receipt.total)}</td></tr>
                                 </tfoot>
                             </table>
                         </div>
@@ -527,6 +548,10 @@
                 printerStatus.textContent = message;
                 printerStatus.classList.toggle('is-error', isError);
                 printerStatus.classList.toggle('is-success', !isError);
+            }
+            function setPrinterConnection(label, isConnected = false) {
+                setTextContent(printerConnectionLabel, label);
+                printerConnectionBadge?.classList.toggle('is-connected', isConnected);
             }
             function showRegisterFeedback(text, isError = false) {
                 const feedback = document.getElementById('register-feedback');
@@ -865,7 +890,14 @@
                     setTextContent(document.getElementById('payment-dialog-subtotal'), money(completedSale.receipt.subtotal));
                     setTextContent(document.getElementById('payment-dialog-discount'), '−' + money(completedSale.receipt.discount));
                     setTextContent(document.getElementById('payment-dialog-tax'), money(completedSale.receipt.tax));
-                    setTextContent(document.getElementById('payment-dialog-title'), 'Payment complete');
+                    paymentDialog.classList.add('is-receipt-preview');
+                    setTextContent(document.getElementById('payment-dialog-title'), 'Smart Preview');
+                    const previewSubtitle = document.getElementById('receipt-preview-subtitle');
+                    if (previewSubtitle) previewSubtitle.hidden = false;
+                    const printerHeader = document.getElementById('receipt-printer-header');
+                    if (printerHeader) printerHeader.hidden = false;
+                    const backToCheckout = document.getElementById('back-to-checkout');
+                    if (backToCheckout) backToCheckout.hidden = false;
                     const paymentOptions = document.querySelector('.payment-options');
                     if (paymentOptions) paymentOptions.hidden = true;
                     const cashFields = document.getElementById('cash-payment-fields');
@@ -879,7 +911,12 @@
                     const fullReceiptLink = document.getElementById('open-full-receipt');
                     if (fullReceiptLink) fullReceiptLink.href = completedSale.receipt_url;
                     if (paymentSuccess) paymentSuccess.hidden = false;
-                    setPrinterStatus('Print searches for an authorized Bluetooth printer. The browser may ask you to choose one.');
+                    const printerConnected = Boolean(printerDevice?.gatt?.connected && printerCharacteristic);
+                    setPrinterConnection(
+                        printerConnected ? (printerDevice.name || 'Bluetooth printer connected') : 'No printer connected',
+                        printerConnected,
+                    );
+                    setPrinterStatus('Use the printer button to connect, or print to choose a Bluetooth printer.');
                     button.disabled = false;
                     button.textContent = 'Print receipt';
                     button.setAttribute('aria-busy', 'false');
@@ -909,7 +946,14 @@
                 cart = nextCart;
                 if (completedSale && cart.items?.length) {
                     completedSale = null;
+                    paymentDialog.classList.remove('is-receipt-preview');
                     setTextContent(document.getElementById('payment-dialog-title'), 'Choose payment method');
+                    const previewSubtitle = document.getElementById('receipt-preview-subtitle');
+                    if (previewSubtitle) previewSubtitle.hidden = true;
+                    const printerHeader = document.getElementById('receipt-printer-header');
+                    if (printerHeader) printerHeader.hidden = true;
+                    const backToCheckout = document.getElementById('back-to-checkout');
+                    if (backToCheckout) backToCheckout.hidden = true;
                     const paymentOptions = document.querySelector('.payment-options');
                     if (paymentOptions) paymentOptions.hidden = false;
                     const cashFields = document.getElementById('cash-payment-fields');
@@ -1416,6 +1460,7 @@
             function resetPrinterConnection() {
                 printerDevice = null;
                 printerCharacteristic = null;
+                setPrinterConnection('No printer connected');
             }
             async function connectPrinterDevice(device) {
                 if (!device?.gatt) throw new Error('This device does not provide a BLE GATT connection.');
@@ -1479,7 +1524,9 @@
                 button.setAttribute('aria-busy', 'true');
                 try {
                     setPrinterStatus('Searching for an authorized Bluetooth printer…');
+                    setPrinterConnection('Connecting…');
                     await findBluetoothPrinter();
+                    setPrinterConnection(printerDevice.name || 'Bluetooth printer connected', true);
                     setPrinterStatus('Connected to ' + (printerDevice.name || 'Bluetooth printer') + '. Sending receipt…');
                     const bytes = makeReceiptBytes(receipt);
                     const chunkSize = 20;
@@ -1496,6 +1543,7 @@
                     }
                     setPrinterStatus('Receipt sent to ' + (printerDevice.name || 'Bluetooth printer') + '.');
                 } catch (error) {
+                    if (!printerDevice?.gatt?.connected) setPrinterConnection('No printer connected');
                     setPrinterStatus(error.message || 'Could not connect to or print on the Bluetooth printer.', true);
                 } finally {
                     button.disabled = false;
@@ -1503,6 +1551,23 @@
                 }
             }
             document.getElementById('close-payment-dialog').addEventListener('click', () => paymentDialog.close());
+            document.getElementById('back-to-checkout').addEventListener('click', () => paymentDialog.close());
+            document.getElementById('connect-bluetooth-printer').addEventListener('click', async event => {
+                const button = event.currentTarget;
+                button.disabled = true;
+                setPrinterConnection('Connecting…');
+                setPrinterStatus('Searching for an authorized Bluetooth printer…');
+                try {
+                    await findBluetoothPrinter();
+                    setPrinterConnection(printerDevice.name || 'Bluetooth printer connected', true);
+                    setPrinterStatus('Connected to ' + (printerDevice.name || 'Bluetooth printer') + '.');
+                } catch (error) {
+                    if (!printerDevice?.gatt?.connected) setPrinterConnection('No printer connected');
+                    setPrinterStatus(error.message || 'Could not connect to the Bluetooth printer.', true);
+                } finally {
+                    button.disabled = false;
+                }
+            });
             paymentDialog.addEventListener('click', event => {
                 if (event.target === paymentDialog) paymentDialog.close();
             });
@@ -1886,31 +1951,60 @@
         .payment-dialog .payment-detail label { color:#40565c; }
         .payment-dialog .payment-detail input { font:inherit; padding:10px; }
         .payment-success[hidden] { display:none; }
-        .receipt-preview-content { margin:14px 0; }
-        .receipt-paper { background:#fff; border:1px solid #dce7e5; border-radius:8px; color:#20373d; padding:22px; }
-        .receipt-paper-header { text-align:center; }
-        .receipt-paper-header h3 { color:#0d746b; font-size:1.35rem; margin:0; }
-        .receipt-paper-header p { color:#53686e; margin:5px 0; white-space:pre-line; }
-        .receipt-paper-header h4 { color:#0d746b; font-size:1rem; margin:16px 0 0; text-transform:uppercase; }
-        .receipt-paper-details { display:grid; gap:12px 18px; grid-template-columns:repeat(4,minmax(0,1fr)); margin:18px 0 22px; }
-        .receipt-paper-details dt { color:#71848a; font-size:.72rem; font-weight:700; }
-        .receipt-paper-details dd { color:#20373d; font-size:.78rem; font-weight:800; margin:3px 0 0; overflow-wrap:anywhere; }
+        .receipt-preview-subtitle { color:#71848a; font-size:.95rem; margin:6px 0 0; }
+        .receipt-printer-header { align-items:center; display:flex; gap:10px; margin-left:auto; }
+        .printer-connection-badge { align-items:center; background:#fff; border:1px solid #dce7e5; border-radius:999px; color:#61777b; display:flex; font-size:.8rem; font-weight:700; gap:9px; padding:10px 14px; white-space:nowrap; }
+        .printer-connection-dot { background:#89999b; border-radius:50%; height:9px; width:9px; }
+        .printer-connection-badge.is-connected { color:#14745f; }
+        .printer-connection-badge.is-connected .printer-connection-dot { background:#16a36d; }
+        .printer-connect-button { align-items:center; background:#fff; border:1px solid #dce7e5; border-radius:50%; color:#32796f; cursor:pointer; display:flex; font:inherit; font-size:1.2rem; height:48px; justify-content:center; width:48px; }
+        .printer-connect-button:disabled { cursor:wait; opacity:.6; }
+        .payment-dialog.is-receipt-preview[open] { display:flex; flex-direction:column; height:min(92vh,960px); max-height:92vh; overflow:hidden; padding:24px; }
+        .payment-dialog.is-receipt-preview .payment-dialog-header { align-items:center; flex:none; gap:12px; margin-bottom:18px; }
+        .payment-dialog.is-receipt-preview .payment-dialog-header .cashier-kicker,
+        .payment-dialog.is-receipt-preview .payment-dialog-total,
+        .payment-dialog.is-receipt-preview .payment-dialog-breakdown,
+        .payment-dialog.is-receipt-preview #payment-empty-message,
+        .payment-dialog.is-receipt-preview .shift-required-note { display:none; }
+        .payment-dialog.is-receipt-preview .payment-dialog-header h2 { font-size:2rem; font-weight:500; letter-spacing:-.04em; }
+        .payment-dialog.is-receipt-preview .payment-section { display:flex; flex:1; flex-direction:column; min-height:0; padding:0; }
+        .payment-dialog.is-receipt-preview .payment-success:not([hidden]) { display:flex; flex:1; flex-direction:column; gap:12px; min-height:0; }
+        .receipt-preview-viewport { background:#e9f1ef; border:1px solid #dce8e5; border-radius:20px; flex:1; min-height:0; overflow:auto; padding:14px; }
+        .receipt-preview-content { margin:0 auto; max-width:540px; }
+        .receipt-paper { background:#fff; box-shadow:0 6px 22px rgba(24,52,48,.12); color:#171717; font-family:Georgia,"Times New Roman",serif; margin:0 auto; max-width:540px; padding:30px 24px; }
+        .receipt-paper-header { border-bottom:2px solid #222; padding:0 0 16px; text-align:center; }
+        .receipt-paper-header h3 { color:#111; font-size:2rem; line-height:1.1; margin:8px 0; }
+        .receipt-paper-header p { color:#222; font-size:1.1rem; font-weight:700; margin:5px 0; white-space:pre-line; }
+        .receipt-paper-header h4 { color:#111; font-size:1.15rem; margin:14px 0 0; text-transform:uppercase; }
+        .receipt-paper-details { border-bottom:1px solid #333; display:grid; gap:12px 20px; grid-template-columns:repeat(2,minmax(0,1fr)); margin:14px 0 0; padding:0 0 14px; }
+        .receipt-paper-details dt { color:#5f6969; font-size:.78rem; font-weight:700; }
+        .receipt-paper-details dd { color:#151a1a; font-size:.95rem; font-weight:800; margin:3px 0 0; overflow-wrap:anywhere; }
         .receipt-paper-table-wrap { overflow-x:auto; }
-        .receipt-paper-table { border-collapse:collapse; font-size:.72rem; min-width:620px; width:100%; }
-        .receipt-paper-table th,.receipt-paper-table td { border-bottom:1px solid #e1ebe9; padding:9px 7px; text-align:left; }
-        .receipt-paper-table thead th { background:#effaf7; color:#0d746b; font-size:.65rem; text-transform:uppercase; }
-        .receipt-paper-table td:nth-child(n+3),.receipt-paper-table tfoot td { font-variant-numeric:tabular-nums; white-space:nowrap; }
-        .receipt-paper-table tfoot th { color:#53686e; text-align:right; }
-        .receipt-paper-table .receipt-paper-total th,.receipt-paper-table .receipt-paper-total td { border-top:2px solid #b9d8d1; color:#0d746b; font-size:.9rem; font-weight:900; }
-        .receipt-promo-tag { background:#fef3c7; border-radius:4px; color:#805b09; font-size:.6rem; padding:2px 4px; }
-        .receipt-paper-thanks { color:#71848a; margin:20px 0 0; text-align:center; }
-        .receipt-printer-controls { align-items:center; display:flex; gap:8px; justify-content:flex-end; }
+        .receipt-paper-table { border-collapse:collapse; font-size:.95rem; width:100%; }
+        .receipt-paper-table th,.receipt-paper-table td { border-bottom:1px solid #aaa; padding:10px 5px; text-align:left; vertical-align:top; }
+        .receipt-paper-table thead th { border-bottom:2px solid #222; color:#111; font-size:.9rem; }
+        .receipt-paper-table td:nth-child(n+2),.receipt-paper-table tfoot td { font-variant-numeric:tabular-nums; white-space:nowrap; }
+        .receipt-paper-table td:first-child strong,.receipt-paper-table td:first-child small { display:block; }
+        .receipt-paper-table td:first-child small { color:#505858; font-size:.78rem; margin-top:3px; }
+        .receipt-paper-table tfoot th { color:#222; text-align:right; }
+        .receipt-paper-table .receipt-paper-total th,.receipt-paper-table .receipt-paper-total td { border-top:2px solid #222; color:#111; font-size:1.3rem; font-weight:900; }
+        .receipt-promo-tag { background:#fef3c7; border-radius:4px; color:#805b09; font:700 .65rem Arial,sans-serif; padding:2px 4px; }
+        .receipt-paper-thanks { color:#4e5e5e; font-family:Arial,sans-serif; font-size:.9rem; margin:22px 0 0; text-align:center; }
+        .receipt-preview-tools { flex:none; }
+        .receipt-preview-tools-row { align-items:center; display:flex; justify-content:space-between; }
+        .receipt-printer-controls { align-items:center; display:flex; flex:none; gap:8px; justify-content:flex-end; }
         .receipt-printer-controls label { color:#43585e; font-size:.76rem; font-weight:700; }
         .receipt-printer-controls select { background:#fff; border:1px solid #c8d9d7; border-radius:6px; color:#263b40; font:inherit; padding:7px; }
-        .printer-status { background:#eff6f5; border-radius:6px; color:#526a6e; font-size:.76rem; margin:8px 0; padding:9px 11px; }
-        .printer-status.is-success { background:#dcfce7; color:#166534; }
-        .printer-status.is-error { background:#fee2e2; color:#991b1b; }
+        .printer-status { background:transparent; border-radius:6px; color:#71848a; font-size:.7rem; margin:3px 0 0; min-height:1em; padding:2px 0; }
+        .printer-status.is-success { color:#166534; }
+        .printer-status.is-error { background:#fee2e2; color:#991b1b; padding:8px; }
         .receipt-browser-link { color:#087d70; display:inline-block; font-size:.76rem; font-weight:700; margin:2px 0; }
+        .receipt-preview-actions { display:flex; flex:none; gap:10px; }
+        .back-to-checkout-button { background:#fff; border:1px solid #cfddda; border-radius:999px; color:#28766c; cursor:pointer; flex:1; font:inherit; font-weight:800; letter-spacing:.04em; padding:14px 18px; text-transform:uppercase; }
+        .receipt-preview-actions .complete-sale-button { flex:1.1; margin-top:0; }
+        .payment-dialog.is-receipt-preview .complete-sale-button { border-radius:999px; box-shadow:0 6px 16px rgba(7,128,112,.24); font-size:.95rem; letter-spacing:.04em; min-height:52px; text-transform:uppercase; }
+        .payment-dialog.is-receipt-preview .cart-footnote { flex:none; margin-top:5px; }
+        .receipt-preview-subtitle[hidden],.receipt-printer-header[hidden] { display:none; }
         .payment-dialog .payment-detail p { color:#078675; }
         .payment-dialog .shift-required-note,.payment-dialog .cart-footnote { color:#63777d; }
         .cashier-action-tray { align-items:center; background:linear-gradient(100deg,#10212c,#132936); border:1px solid #2b4351; border-radius:10px; box-shadow:0 10px 24px rgba(0,0,0,.2); display:flex; flex:none; flex-wrap:wrap; gap:6px; grid-column:1; grid-row:2; justify-content:flex-start; margin:0; min-width:0; padding:5px; }
@@ -2069,6 +2163,11 @@
             .cashier-app.mobile-cart-focus .cart-lines { flex:1 1 auto; height:auto; max-height:none; min-height:100px; }
             .cashier-app.mobile-report-focus .catalog-pane { max-height:none; min-height:calc(100vh - 140px); }
             .catalog-product-image { height:90px; }
+            .payment-dialog.is-receipt-preview[open] { width:calc(100% - 24px); }
+            .payment-dialog.is-receipt-preview .payment-dialog-header { flex-wrap:wrap; }
+            .receipt-printer-header { margin-left:auto; }
+            .receipt-preview-viewport { border-radius:16px; }
+            .receipt-paper { padding:24px 18px; }
         }
         @media(max-width:520px) {
             .cashier-app-shell { padding-left:0; padding-right:0; }
@@ -2102,6 +2201,30 @@
             .customer-qr-dialog { padding:15px; }
             #customer-qr-reader video { max-height:58vh !important; }
             .customer-qr-frame { height:58%; width:72%; }
+            .payment-dialog.is-receipt-preview[open] { border-radius:22px; max-height:94vh; padding:15px; width:calc(100% - 18px); }
+            .payment-dialog.is-receipt-preview .payment-dialog-header { gap:8px; margin-bottom:10px; }
+            .payment-dialog.is-receipt-preview .payment-dialog-header h2 { font-size:1.55rem; }
+            .receipt-preview-subtitle { font-size:.82rem; }
+            .receipt-printer-header { gap:6px; }
+            .printer-connection-badge { font-size:.68rem; gap:6px; padding:8px 10px; }
+            .printer-connect-button { font-size:1rem; height:40px; width:40px; }
+            .receipt-preview-viewport { border-radius:14px; padding:8px; }
+            .receipt-paper { padding:20px 13px; }
+            .receipt-paper-header h3 { font-size:1.5rem; }
+            .receipt-paper-header p { font-size:.9rem; }
+            .receipt-paper-header h4 { font-size:.95rem; }
+            .receipt-paper-details { gap:8px 12px; }
+            .receipt-paper-details dt { font-size:.68rem; }
+            .receipt-paper-details dd { font-size:.78rem; }
+            .receipt-paper-table { font-size:.76rem; }
+            .receipt-paper-table th,.receipt-paper-table td { padding:8px 3px; }
+            .receipt-paper-table thead th { font-size:.68rem; }
+            .receipt-paper-table td:first-child small { font-size:.65rem; }
+            .receipt-paper-table .receipt-paper-total th,.receipt-paper-table .receipt-paper-total td { font-size:1rem; }
+            .receipt-preview-tools-row { gap:8px; }
+            .receipt-preview-actions { gap:7px; }
+            .back-to-checkout-button,.payment-dialog.is-receipt-preview .complete-sale-button { font-size:.68rem; padding:11px 8px; }
+            .payment-dialog.is-receipt-preview .cart-footnote { font-size:.62rem; }
         }
         @media(prefers-reduced-motion:reduce) {
             .catalog-product,.catalog-product-image img,.add-product-button,.catalog-view-tab { transition:none; }
