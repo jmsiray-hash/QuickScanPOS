@@ -292,13 +292,13 @@
             <a id="cashier-phone-link" href="#" target="_blank" rel="noopener" hidden>Open phone verification page</a>
         </dialog>
 
-        <dialog id="sale-complete-dialog" class="sale-dialog">
+        <dialog id="sale-complete-dialog" class="sale-dialog" aria-labelledby="sale-complete-title">
             <div class="sale-dialog-icon">✓</div>
-            <h2>Payment complete</h2>
+            <h2 id="sale-complete-title">Payment complete</h2>
             <p id="sale-complete-message"></p>
             <div class="sale-dialog-actions">
                 <a id="sale-receipt-link" class="cashier-secondary-button" href="#" target="_blank" rel="noopener">View receipt</a>
-                <button id="print-sale-receipt" class="cashier-primary-button" type="button">Print receipt</button>
+                <button id="print-sale-receipt" class="cashier-primary-button" type="button">Connect printer / print</button>
                 <button id="close-sale-dialog" class="cashier-primary-button" type="button">Continue</button>
             </div>
         </dialog>
@@ -757,6 +757,7 @@
             function updatePaymentState() {
                 const totals = paymentTotals();
                 const due = totals.total;
+                const dueCents = Math.round(due * 100);
                 const button = document.getElementById('complete-sale');
                 if (completedSale) {
                     document.getElementById('payment-dialog-total').textContent = money(completedSale.receipt.total);
@@ -777,16 +778,20 @@
                     document.getElementById('payment-empty-message').hidden = true;
                     return;
                 }
-                const cash = Number(document.getElementById('cash-received').value || 0);
+                const cashInput = document.getElementById('cash-received');
+                const cashValue = cashInput.value.trim();
+                const cashCents = Math.round(Number(cashValue || 0) * 100);
                 const discountType = document.getElementById('discount-type').value;
                 const discountId = document.getElementById('discount-id').value.trim();
                 const hasEligibleItems = Boolean(cart?.items?.some(item => item.senior_pwd_eligible && !item.is_promo));
                 renderPaymentSummary(totals);
-                document.getElementById('cash-change').textContent = cash >= due
-                    ? 'Change: ' + money(cash - due)
-                    : 'Amount still needed: ' + money(Math.max(0, due - cash));
+                document.getElementById('cash-change').textContent = !cashValue
+                    ? 'Enter the amount received.'
+                    : cashCents >= dueCents
+                        ? 'Change: ' + money((cashCents - dueCents) / 100)
+                        : 'Amount still needed: ' + money((dueCents - cashCents) / 100);
                 const ready = paymentMethod === 'cash'
-                    ? cash >= due && due > 0
+                    ? cashCents >= dueCents && dueCents > 0
                     : (!['gcash', 'maya'].includes(paymentMethod) || document.getElementById('payment-reference').value.trim() !== '');
                 button.disabled =
                     !hasOpenShift || !cart?.items?.length || !ready
@@ -1194,12 +1199,16 @@
                 }
             });
             function printReceipt(receiptUrl) {
-                const receipt = new URL(receiptUrl);
+                const receipt = new URL(receiptUrl, window.location.href);
                 receipt.searchParams.set('print', '1');
                 window.open(receipt.toString(), '_blank', 'noopener');
             }
+            function openReceiptPrinter(receiptUrl) {
+                const receipt = new URL(receiptUrl, window.location.href);
+                window.open(receipt.toString(), '_blank', 'noopener');
+            }
             document.getElementById('print-sale-receipt').addEventListener('click', () => {
-                printReceipt(document.getElementById('sale-receipt-link').href);
+                openReceiptPrinter(document.getElementById('sale-receipt-link').href);
             });
             document.getElementById('close-payment-dialog').addEventListener('click', () => paymentDialog.close());
             paymentDialog.addEventListener('click', event => {
@@ -1226,6 +1235,9 @@
                     completedSale = result;
                     document.getElementById('sale-receipt-link').href = result.receipt_url;
                     document.getElementById('sale-receipt-link').textContent = 'View / Print Receipt';
+                    document.getElementById('sale-complete-message').textContent =
+                        `Sale #${result.sale_id} · Paid ${money(result.receipt.total)} by ${result.receipt.payment_method.toUpperCase()}`
+                        + (result.receipt.cash_received === null ? '.' : ` · Change ${money(result.receipt.change_due)}.`);
                     renderCart(result.cart);
                     document.getElementById('cash-received').value = '';
                     document.getElementById('payment-reference').value = '';
@@ -1237,6 +1249,8 @@
                     document.querySelectorAll('.payment-option').forEach(option => option.classList.toggle('selected', option.dataset.method === 'cash'));
                     document.getElementById('cash-payment-fields').hidden = false;
                     document.getElementById('wallet-payment-fields').hidden = true;
+                    paymentDialog.close();
+                    document.getElementById('sale-complete-dialog').showModal();
                 } catch (error) {
                     document.getElementById('payment-error').textContent = error.message || 'Payment failed. Your cart is still available; correct the issue and try again.';
                     document.getElementById('payment-error').hidden = false;
