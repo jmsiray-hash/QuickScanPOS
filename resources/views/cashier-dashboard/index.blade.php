@@ -233,9 +233,9 @@
                     <span aria-hidden="true">＋</span><span>Add product</span>
                 </a>
             @endif
-            <button type="button" class="tray-action" data-cashier-view="sales-report" id="today-sales-button" aria-label="Today's sales total: syncing">
-                <span aria-hidden="true">₱</span><span>Today's sales <strong id="header-sales-total">₱0.00</strong><span id="header-sales-sync-indicator" class="sales-sync-indicator" aria-hidden="true"></span></span>
-                <span id="header-sales-sync-status" class="sr-only" role="status" aria-live="polite">Today's sales total is syncing.</span>
+            <button type="button" class="tray-action" data-cashier-view="sales-report" id="today-sales-button" aria-label="Today's sales total: ₱{{ number_format((float) $todaySalesTotal, 2) }}">
+                <span aria-hidden="true">₱</span><span>Today's sales <strong id="header-sales-total">₱{{ number_format((float) $todaySalesTotal, 2) }}</strong><span id="header-sales-sync-indicator" class="sales-sync-indicator" aria-hidden="true"></span></span>
+                <span id="header-sales-sync-status" class="sr-only" role="status" aria-live="polite">Today's sales total loaded.</span>
             </button>
             <button type="button" class="tray-action" data-cashier-view="scan-report">
                 <span aria-hidden="true">⌁</span><span>Customer scans <strong id="header-scan-count">{{ $todayScanCount }}</strong></span>
@@ -434,6 +434,7 @@
             const scanReportUrl = @json(route('cashier-dashboard.scan-report'));
             const salesSummaryUrl = @json(route('cashier-dashboard.sales-summary'));
             const salesReportUrl = @json(route('cashier-dashboard.sales-report'));
+            const todaySalesDate = @json(today()->toDateString());
             const phoneStatusUrlTemplate = @json(route('pos.verify-status', 'VERIFY_CODE'));
             const customerQrReader = document.getElementById('customer-qr-reader');
             const customerQrDialog = document.getElementById('customer-qr-dialog');
@@ -545,6 +546,7 @@
                         <dl class="receipt-paper-details">${detailMarkup}</dl>
                         <div class="receipt-paper-table-wrap">
                             <table class="receipt-paper-table">
+                                <colgroup><col class="receipt-column-description"><col class="receipt-column-rate"><col class="receipt-column-quantity"><col class="receipt-column-amount"></colgroup>
                                 <thead><tr><th>Description</th><th>Rate</th><th>Qty</th><th>Amount</th></tr></thead>
                                 <tbody>${itemMarkup}</tbody>
                                 <tfoot>
@@ -735,6 +737,9 @@
             });
             function renderSalesReport(report) {
                 document.getElementById('sales-total').textContent = money(report.revenue);
+                if (report.date === todaySalesDate) {
+                    updateHeaderSalesTotal(report.revenue, 'Today’s sales total synced from the sales report.');
+                }
                 document.getElementById('sales-count').textContent = String(report.transaction_count);
                 document.getElementById('sales-cash').textContent = money(report.cash_sales);
                 document.getElementById('sales-digital').textContent = money(report.digital_sales);
@@ -765,6 +770,14 @@
                 if (indicator) indicator.classList.toggle('is-error', isError);
                 if (button) button.title = isError ? message : 'Today’s cashier sales update automatically.';
             }
+            function updateHeaderSalesTotal(revenue, statusMessage) {
+                const formattedTotal = money(revenue);
+                const total = document.getElementById('header-sales-total');
+                const button = document.getElementById('today-sales-button');
+                if (total) total.textContent = formattedTotal;
+                if (button) button.setAttribute('aria-label', "Today's sales total: " + formattedTotal);
+                setHeaderSalesSyncStatus(statusMessage);
+            }
             async function refreshHeaderSalesTotal() {
                 if (headerSalesRefreshInProgress) {
                     headerSalesRefreshPending = true;
@@ -773,16 +786,18 @@
                 headerSalesRefreshInProgress = true;
                 try {
                     const summary = await request(salesSummaryUrl);
-                    const total = document.getElementById('header-sales-total');
-                    const button = document.getElementById('today-sales-button');
-                    if (total) total.textContent = money(summary.revenue);
-                    if (button) button.setAttribute('aria-label', "Today's sales total: " + money(summary.revenue));
-                    setHeaderSalesSyncStatus('Today’s sales total synced just now.');
-                } catch (error) {
-                    setHeaderSalesSyncStatus(
-                        'Could not sync today’s sales total. Showing the last available amount. ' + (error.message || ''),
-                        true,
-                    );
+                    updateHeaderSalesTotal(summary.revenue, 'Today’s sales total synced just now.');
+                } catch (summaryError) {
+                    try {
+                        const report = await request(salesReportUrl + '?date=' + encodeURIComponent(todaySalesDate));
+                        updateHeaderSalesTotal(report.revenue, 'Today’s sales total synced from the sales report.');
+                    } catch (reportError) {
+                        setHeaderSalesSyncStatus(
+                            'Could not sync today’s sales total. Showing the last available amount. '
+                                + (summaryError.message || '') + ' ' + (reportError.message || ''),
+                            true,
+                        );
+                    }
                 } finally {
                     headerSalesRefreshInProgress = false;
                     if (headerSalesRefreshPending) {
@@ -1498,6 +1513,7 @@
                 ];
                 for (const item of receipt.items || []) {
                     lines.push(...wrapReceiptText(item.name + (item.is_promo ? ' [PROMO]' : ''), width));
+                    if (item.barcode) lines.push(...wrapReceiptText('Barcode: ' + item.barcode, width));
                     lines.push(receiptColumns(
                         Number(item.quantity) + ' x PHP ' + Number(item.promo_unit_price ?? item.unit_price).toFixed(2),
                         Number(item.line_total).toFixed(2),
@@ -2050,18 +2066,22 @@
         .receipt-preview-viewport { background:#e9f1ef; border:1px solid #dce8e5; border-radius:20px; flex:1; min-height:0; overflow:auto; padding:14px; }
         .receipt-preview-content { margin:0 auto; max-width:520px; }
         .receipt-paper { background:#fff; box-shadow:0 6px 22px rgba(24,52,48,.12); box-sizing:border-box; color:#171717; font-family:Georgia,"Times New Roman",serif; margin:0 auto; max-width:520px; padding:26px 20px; width:100%; }
-        .receipt-paper-header { border-bottom:2px solid #222; padding:0 0 16px; text-align:center; }
-        .receipt-paper-header h3 { color:#111; font-size:2rem; line-height:1.1; margin:8px 0; }
-        .receipt-paper-header p { color:#222; font-size:1.1rem; font-weight:700; margin:5px 0; white-space:pre-line; }
+        .receipt-paper-header { border-bottom:2px solid #222; min-width:0; padding:0 0 16px; text-align:center; }
+        .receipt-paper-header h3 { color:#111; font-size:2rem; line-height:1.1; margin:8px 0; overflow-wrap:anywhere; }
+        .receipt-paper-header p { color:#222; font-size:1.1rem; font-weight:700; margin:5px 0; overflow-wrap:anywhere; white-space:pre-line; }
         .receipt-paper-header h4 { color:#111; font-size:1.15rem; margin:14px 0 0; text-transform:uppercase; }
         .receipt-paper-details { border-bottom:1px solid #333; display:grid; gap:12px 20px; grid-template-columns:repeat(2,minmax(0,1fr)); margin:14px 0 0; padding:0 0 14px; }
         .receipt-paper-details dt { color:#5f6969; font-size:.78rem; font-weight:700; }
         .receipt-paper-details dd { color:#151a1a; font-size:.95rem; font-weight:800; margin:3px 0 0; overflow-wrap:anywhere; }
-        .receipt-paper-table-wrap { overflow-x:auto; }
-        .receipt-paper-table { border-collapse:collapse; font-size:.95rem; width:100%; }
-        .receipt-paper-table th,.receipt-paper-table td { border-bottom:1px solid #aaa; padding:10px 5px; text-align:left; vertical-align:top; }
+        .receipt-paper-table-wrap { min-width:0; overflow-x:hidden; width:100%; }
+        .receipt-paper-table { border-collapse:collapse; font-size:.88rem; min-width:0; table-layout:fixed; width:100%; }
+        .receipt-column-description { width:43%; }
+        .receipt-column-rate { width:20%; }
+        .receipt-column-quantity { width:12%; }
+        .receipt-column-amount { width:25%; }
+        .receipt-paper-table th,.receipt-paper-table td { border-bottom:1px solid #aaa; overflow-wrap:anywhere; padding:9px 4px; text-align:left; vertical-align:top; white-space:normal; }
         .receipt-paper-table thead th { border-bottom:2px solid #222; color:#111; font-size:.9rem; }
-        .receipt-paper-table td:nth-child(n+2),.receipt-paper-table tfoot td { font-variant-numeric:tabular-nums; white-space:nowrap; }
+        .receipt-paper-table td:nth-child(n+2),.receipt-paper-table tfoot td { font-variant-numeric:tabular-nums; }
         .receipt-paper-table td:first-child strong,.receipt-paper-table td:first-child small { display:block; }
         .receipt-paper-table td:first-child small { color:#505858; font-size:.78rem; margin-top:3px; }
         .receipt-paper-table tfoot th { color:#222; text-align:right; }
@@ -2296,9 +2316,9 @@
             .receipt-paper-details { gap:8px 12px; }
             .receipt-paper-details dt { font-size:.68rem; }
             .receipt-paper-details dd { font-size:.78rem; }
-            .receipt-paper-table { font-size:.76rem; }
-            .receipt-paper-table th,.receipt-paper-table td { padding:8px 3px; }
-            .receipt-paper-table thead th { font-size:.68rem; }
+            .receipt-paper-table { font-size:.68rem; }
+            .receipt-paper-table th,.receipt-paper-table td { padding:7px 2px; }
+            .receipt-paper-table thead th { font-size:.62rem; }
             .receipt-paper-table td:first-child small { font-size:.65rem; }
             .receipt-paper-table .receipt-paper-total th,.receipt-paper-table .receipt-paper-total td { font-size:1rem; }
             .receipt-preview-tools-row { gap:8px; }

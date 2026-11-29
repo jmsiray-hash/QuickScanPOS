@@ -209,10 +209,17 @@ class SalesAndInventoryTest extends TestCase
         ->assertSee('.payment-dialog.is-receipt-preview .payment-options { display:none; }', false)
         ->assertSee('.receipt-paper { background:#fff;', false)
         ->assertSee('max-width:520px; padding:26px 20px; width:100%;', false)
+        ->assertSee('<col class="receipt-column-description"><col class="receipt-column-rate"><col class="receipt-column-quantity"><col class="receipt-column-amount">', false)
+        ->assertSee('min-width:0; table-layout:fixed; width:100%;', false)
+        ->assertSee('overflow-x:hidden; width:100%;', false)
+        ->assertSee("if (item.barcode) lines.push(...wrapReceiptText('Barcode: ' + item.barcode, width));", false)
         ->assertSee('min-height:38px; padding:8px 14px; text-transform:uppercase;', false)
         ->assertSee('id="header-sales-sync-status"', false)
         ->assertSee('function refreshHeaderSalesTotal()', false)
         ->assertSee('function scheduleHeaderSalesRefresh()', false)
+        ->assertSee('Today’s sales total synced from the sales report.', false)
+        ->assertSee("request(salesReportUrl + '?date=' + encodeURIComponent(todaySalesDate))", false)
+        ->assertSee("Today's sales total loaded.", false)
         ->assertSee('}, 15000);', false)
         ->assertSee("if (event.resource === 'sale') refreshHeaderSalesTotal();", false)
         ->assertSee("navigator.bluetooth.requestDevice({", false)
@@ -402,6 +409,10 @@ class SalesAndInventoryTest extends TestCase
             ->assertJsonPath('date', today()->toDateString())
             ->assertJsonPath('revenue', 20)
             ->assertJsonMissingPath('transactions');
+
+        $this->get(route('cashier-dashboard'))
+            ->assertOk()
+            ->assertSee('id="header-sales-total">₱20.00', false);
 
         $this->getJson(route('cashier-dashboard.sales-report', ['date' => 'not-a-date']))
             ->assertUnprocessable()

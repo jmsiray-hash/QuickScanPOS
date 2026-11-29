@@ -59,6 +59,11 @@ class CashierDashboardController extends Controller
             ->where('cashier_id', $request->user()->id)
             ->whereDate('scanned_at', today())
             ->count();
+        $todaySalesTotal = Sale::query()
+            ->where('user_id', $request->user()->id)
+            ->where('status', 'completed')
+            ->whereBetween('created_at', [today()->startOfDay(), today()->endOfDay()])
+            ->sum('total');
 
         return view('cashier-dashboard.index', compact(
             'products',
@@ -69,6 +74,7 @@ class CashierDashboardController extends Controller
             'activeShift',
             'scanReports',
             'todayScanCount',
+            'todaySalesTotal',
         ));
     }
 
