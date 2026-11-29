@@ -326,8 +326,8 @@
                 </div>
                 <div id="cash-payment-fields" class="payment-detail">
                     <label for="cash-received">Cash received (₱)</label>
-                    <input id="cash-received" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
-                    <p id="cash-change" role="status">Enter the amount received.</p>
+                    <input id="cash-received" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" aria-describedby="cash-change">
+                    <p id="cash-change" role="status" aria-live="polite">Enter the amount received.</p>
                 </div>
                 <div id="wallet-payment-fields" class="payment-detail" hidden>
                     <label for="payment-reference">Payment reference number</label>
@@ -422,6 +422,9 @@
             let completedSale = null;
 
             const money = value => '₱' + Number(value || 0).toFixed(2);
+            const cashReceivedInput = document.getElementById('cash-received');
+            const cashChange = document.getElementById('cash-change');
+            const paymentError = document.getElementById('payment-error');
             const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
             })[char]);
@@ -757,10 +760,22 @@
                 document.getElementById('payment-dialog-discount').textContent = '−' + money(totals.discount);
                 document.getElementById('payment-dialog-tax').textContent = money(totals.tax);
             }
+            function updateCashChange() {
+                const cashValue = cashReceivedInput.value.trim();
+                if (!cashValue) {
+                    cashChange.textContent = 'Enter the amount received.';
+                    return;
+                }
+
+                const cashCents = Math.round(Number(cashValue) * 100);
+                const dueCents = Math.round(paymentTotals().total * 100);
+                cashChange.textContent = cashCents >= dueCents
+                    ? 'Change: ' + money((cashCents - dueCents) / 100)
+                    : 'Amount still needed: ' + money((dueCents - cashCents) / 100);
+            }
             function updatePaymentState() {
                 const totals = paymentTotals();
                 const due = totals.total;
-                const dueCents = Math.round(due * 100);
                 const button = document.getElementById('complete-sale');
                 if (completedSale) {
                     document.getElementById('payment-dialog-total').textContent = money(completedSale.receipt.total);
@@ -781,18 +796,11 @@
                     document.getElementById('payment-empty-message').hidden = true;
                     return;
                 }
-                const cashInput = document.getElementById('cash-received');
-                const cashValue = cashInput.value.trim();
-                const cashCents = Math.round(Number(cashValue || 0) * 100);
                 const discountType = document.getElementById('discount-type').value;
                 const discountId = document.getElementById('discount-id').value.trim();
                 const hasEligibleItems = Boolean(cart?.items?.some(item => item.senior_pwd_eligible && !item.is_promo));
                 renderPaymentSummary(totals);
-                document.getElementById('cash-change').textContent = !cashValue
-                    ? 'Enter the amount received.'
-                    : cashCents >= dueCents
-                        ? 'Change: ' + money((cashCents - dueCents) / 100)
-                        : 'Amount still needed: ' + money((dueCents - cashCents) / 100);
+                updateCashChange();
                 button.disabled = !cart?.items?.length || submitting || paymentRefreshInProgress;
                 button.textContent = paymentRefreshInProgress
                     ? 'Refreshing cart…'
@@ -1174,8 +1182,13 @@
                     updatePaymentState();
                 });
             });
-            document.getElementById('cash-received').addEventListener('input', updatePaymentState);
-            document.getElementById('cash-received').addEventListener('change', updatePaymentState);
+            function handleCashReceivedChange() {
+                paymentError.hidden = true;
+                updateCashChange();
+                updatePaymentState();
+            }
+            cashReceivedInput.addEventListener('input', handleCashReceivedChange);
+            cashReceivedInput.addEventListener('change', handleCashReceivedChange);
             document.getElementById('payment-reference').addEventListener('input', updatePaymentState);
             const openShiftFromPayment = document.getElementById('open-shift-from-payment');
             if (openShiftFromPayment) {
