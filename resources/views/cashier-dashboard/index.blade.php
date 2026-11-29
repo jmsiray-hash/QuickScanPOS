@@ -407,7 +407,6 @@
             let customerLookupRequest = 0;
             let cart = null;
             let paymentMethod = 'cash';
-            let paymentRefreshInProgress = false;
             let submitting = false;
             let completedSale = null;
 
@@ -811,10 +810,8 @@
                 const hasEligibleItems = Boolean(cart?.items?.some(item => item.senior_pwd_eligible && !item.is_promo));
                 renderPaymentSummary(totals);
                 updateCashChange();
-                button.disabled = !cart?.items?.length || submitting || paymentRefreshInProgress;
-                button.textContent = paymentRefreshInProgress
-                    ? 'Refreshing cart…'
-                    : (submitting ? 'Processing payment…' : 'Complete payment · ₱' + due.toFixed(2));
+                button.disabled = !cart?.items?.length || submitting;
+                button.textContent = submitting ? 'Processing payment…' : 'Complete payment · ₱' + due.toFixed(2);
                 button.setAttribute('aria-busy', String(submitting));
                 const emptyMessage = document.getElementById('payment-empty-message');
                 if (emptyMessage) emptyMessage.hidden = Boolean(cart?.items?.length);
@@ -905,12 +902,22 @@
                 const result = await request(@json(route('pos.cart.contents')));
                 renderCart(result.cart);
             }
-            async function setQuantity(productId, quantity) {
+            async function setQuantity(productId, quantity, trigger = null) {
                 const item = cart?.items?.find(line => Number(line.product_id) === Number(productId));
                 if (!item) return;
-                await updateLine(item, quantity);
+                await updateLine(item, quantity, {}, trigger);
             }
-            async function updateLine(item, quantity, overrides = {}) {
+            async function updateLine(item, quantity, overrides = {}, trigger = null) {
+                const row = trigger?.closest('.cart-line')
+                    || Array.from(cartLines.querySelectorAll('.cart-line'))
+                        .find(line => line.querySelector('[data-id]')?.dataset.id === String(item.product_id));
+                const controls = row ? Array.from(row.querySelectorAll('button, select, input')) : [];
+                const previousDisabledStates = controls.map(control => control.disabled);
+                if (row) row.setAttribute('aria-busy', 'true');
+                controls.forEach(control => {
+                    control.disabled = true;
+                });
+
                 try {
                     const result = await request(@json(route('pos.cart.update')), 'POST', {
                         product_id: Number(item.product_id),
@@ -931,6 +938,13 @@
                     renderCart(result.cart);
                 } catch (error) {
                     showRegisterFeedback(error.message, true);
+                } finally {
+                    if (row?.isConnected) {
+                        row.removeAttribute('aria-busy');
+                        controls.forEach((control, index) => {
+                            control.disabled = previousDisabledStates[index];
+                        });
+                    }
                 }
             }
 
@@ -943,18 +957,24 @@
                         inform('This item has reached its available stock limit.', true);
                         return;
                     }
+                    const productName = button.closest('.catalog-product')?.querySelector('h2')?.textContent || 'product';
+                    const originalLabel = button.innerHTML;
                     button.disabled = true;
+                    button.setAttribute('aria-busy', 'true');
+                    button.textContent = 'Adding…';
                     try {
                         const result = await request(@json(route('pos.cart.update')), 'POST', {
                             product_id: productId,
                             quantity,
                         });
                         renderCart(result.cart);
-                        showRegisterFeedback('Added to cart: ' + button.closest('.catalog-product').querySelector('h2').textContent);
+                        showRegisterFeedback('Added to cart: ' + productName);
                     } catch (error) {
                         showRegisterFeedback(error.message, true);
                     } finally {
                         button.disabled = false;
+                        button.removeAttribute('aria-busy');
+                        button.innerHTML = originalLabel;
                     }
                 });
             });
@@ -964,11 +984,11 @@
                 const item = cart.items.find(line => Number(line.product_id) === Number(button.dataset.id));
                 if (!item) return;
                 if (button.classList.contains('remove-line')) {
-                    setQuantity(item.product_id, 0);
+                    setQuantity(item.product_id, 0, button);
                 } else {
                     const nextQuantity = Number(item.quantity) + (button.dataset.action === 'plus' ? 1 : -1);
                     if (nextQuantity < 1 || nextQuantity > Number(item.available_stock)) return;
-                    setQuantity(item.product_id, nextQuantity);
+                    setQuantity(item.product_id, nextQuantity, button);
                 }
             });
             cartLines.addEventListener('change', event => {
@@ -983,7 +1003,7 @@
                     promo_price: row.querySelector('.line-promo-price').value === ''
                         ? null
                         : Number(row.querySelector('.line-promo-price').value),
-                });
+                }, input);
             });
             const clearCartDialog = document.getElementById('clear-cart-dialog');
             document.getElementById('clear-cart').addEventListener('click', async () => {
@@ -1221,18 +1241,9 @@
                 if (paymentDialog.open) return;
                 if (paymentError) paymentError.hidden = true;
                 paymentDialog.showModal();
-                paymentRefreshInProgress = true;
                 updatePaymentState();
                 if (paymentMethod === 'cash') cashReceivedInput?.focus();
                 else if (['gcash', 'maya'].includes(paymentMethod)) document.getElementById('payment-reference')?.focus();
-                try {
-                    await refreshCart();
-                } catch (error) {
-                    showPaymentError(error.message || 'Could not refresh the cart totals.');
-                } finally {
-                    paymentRefreshInProgress = false;
-                    updatePaymentState();
-                }
             });
             function printReceipt(receiptUrl) {
                 const receipt = new URL(receiptUrl, window.location.href);
@@ -1548,6 +1559,7 @@
         .cart-line-total { color:#1c3e42; flex:none; font-size:.82rem; }
         .promo-badge { background:#fff1c7; border-radius:4px; color:#805b09; font-size:.65rem; padding:2px 5px; }
         .cart-line-controls { align-items:center; display:flex; gap:6px; margin-top:5px; }
+        .cart-line[aria-busy="true"] .cart-line-controls::after { color:#60777a; content:"Saving…"; font-size:.65rem; }
         .quantity-button { background:#fff; border:1px solid #bdd8d2; border-radius:5px; color:#176d62; cursor:pointer; height:25px; width:28px; }
         .cart-line-controls>span { color:#233b40; font-size:.76rem; min-width:18px; text-align:center; }
         .remove-line { background:transparent; border:0; color:#b44848; cursor:pointer; font-size:.67rem; margin-left:3px; }
