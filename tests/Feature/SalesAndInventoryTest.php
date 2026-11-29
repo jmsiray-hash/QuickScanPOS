@@ -208,7 +208,7 @@ class SalesAndInventoryTest extends TestCase
         ->assertDontSee('id="complete-sale" class="complete-sale-button" type="button" disabled', false)
         ->assertSee("if (paymentMethod === 'cash' && (dueCents <= 0 || cashReceivedCents < dueCents))", false)
         ->assertSee('id="sale-complete-title">Payment complete', false)
-        ->assertSee('Connect printer / print', false)
+        ->assertSee('id="print-sale-receipt" class="cashier-primary-button" type="button">Print receipt</button>', false)
         ->assertSee("receipt.searchParams.set('print', '1');", false)
         ->assertSee('if (completedSale) {', false)
         ->assertSee('.catalog-view-switch { display:none; }', false)
@@ -378,11 +378,17 @@ class SalesAndInventoryTest extends TestCase
 
         $this->post(route('pos.shift.open'), ['opening_cash' => 100])
             ->assertRedirect(route('cashier-dashboard'));
-        $this->postJson(route('pos.checkout'), [
+        $checkout = $this->postJson(route('pos.checkout'), [
             'payment_method' => 'cash',
             'cash_received' => 10,
         ])->assertOk()
-            ->assertJsonPath('receipt.change_due', 8);
+            ->assertJsonPath('receipt.change_due', 8)
+            ->assertJsonPath('receipt.customer_name', 'Walk-in customer')
+            ->assertJsonPath('customer_cart_url', null);
+        $this->assertDatabaseHas('sales', [
+            'id' => $checkout->json('sale_id'),
+            'customer_name' => 'Walk-in customer',
+        ]);
     }
 
     public function test_checkout_rejects_a_concurrent_submission_for_the_same_session(): void

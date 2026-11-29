@@ -518,7 +518,7 @@ class PosController extends Controller
                 $sale = Sale::create([
                     'user_id' => $request->user()->id,
                     'customer_id' => $customer?->id,
-                    'customer_name' => $customer?->full_name ?? $customerCart?->customer_name,
+                    'customer_name' => $customer?->full_name ?? $customerCart?->customer_name ?? 'Walk-in customer',
                     'shift_id' => $shift->id,
                     'store_name' => $storeSettings->store_name,
                     'store_address' => $storeSettings->store_address,
@@ -586,10 +586,16 @@ class PosController extends Controller
         ]);
 
         $sale->load(['user', 'items']);
+        $linkedCustomerCart = $customerCartId !== null
+            ? CustomerCart::query()->find($customerCartId)
+            : null;
         return response()->json([
             'message' => 'Checkout completed.',
             'sale_id' => $sale->id,
             'receipt_url' => route('sales.show', $sale),
+            'customer_cart_url' => $linkedCustomerCart !== null
+                ? route('shop.cart', $linkedCustomerCart->token)
+                : null,
             'receipt' => [
                 'id' => $sale->id,
                 'store' => config('app.name'),

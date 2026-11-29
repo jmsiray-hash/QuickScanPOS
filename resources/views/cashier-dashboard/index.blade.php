@@ -298,7 +298,7 @@
             <p id="sale-complete-message"></p>
             <div class="sale-dialog-actions">
                 <a id="sale-receipt-link" class="cashier-secondary-button" href="#" target="_blank" rel="noopener">View receipt</a>
-                <button id="print-sale-receipt" class="cashier-primary-button" type="button">Connect printer / print</button>
+                <button id="print-sale-receipt" class="cashier-primary-button" type="button">Print receipt</button>
                 <button id="close-sale-dialog" class="cashier-primary-button" type="button">Continue</button>
             </div>
         </dialog>
@@ -1296,7 +1296,10 @@
                     document.getElementById('sale-receipt-link').textContent = 'View / Print Receipt';
                     document.getElementById('sale-complete-message').textContent =
                         `Sale #${result.sale_id} · Paid ${money(result.receipt.total)} by ${result.receipt.payment_method.toUpperCase()}`
-                        + (result.receipt.cash_received === null ? '.' : ` · Change ${money(result.receipt.change_due)}.`);
+                        + (result.receipt.cash_received === null ? '' : ` · Change ${money(result.receipt.change_due)}`)
+                        + (result.customer_cart_url
+                            ? ' · Receipt displayed on the customer Scan & Go QR.'
+                            : ` · Customer: ${result.receipt.customer_name || 'Walk-in customer'}.`);
                     renderCart(result.cart);
                     document.getElementById('cash-received').value = '';
                     document.getElementById('payment-reference').value = '';

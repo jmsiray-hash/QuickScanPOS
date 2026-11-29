@@ -146,8 +146,9 @@
                     <h4>${escapeHtml(receipt.store_name || 'QuickScanPos')}</h4>
                     <p>${escapeHtml(receipt.store_address || '')}</p>
                     <p><strong>PAID RECEIPT #${receipt.id}</strong><br>${escapeHtml(receipt.created_at)}</p>
+                    <p>Customer: ${escapeHtml(receipt.customer_name || cart.customer_name || 'Walk-in customer')}</p>
                     <div class="table-wrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table></div>
-                    <p>Subtotal: ${money(receipt.subtotal)}<br>Discount: ${money(receipt.discount)}<br>Tax: ${money(receipt.tax)}<br><strong>Paid total: ${money(receipt.total)}</strong><br>Payment: ${escapeHtml(String(receipt.payment_method || '').toUpperCase())}${receipt.payment_reference ? '<br>Reference: ' + escapeHtml(receipt.payment_reference) : ''}</p>
+                    <p>Subtotal: ${money(receipt.subtotal)}<br>Discount: ${money(receipt.discount)}<br>Tax: ${money(receipt.tax)}<br><strong>Paid total: ${money(receipt.total)}</strong><br>Payment: ${escapeHtml(String(receipt.payment_method || '').toUpperCase())}${receipt.payment_reference ? '<br>Reference: ' + escapeHtml(receipt.payment_reference) : ''}${receipt.cash_received === null ? '' : '<br>Cash received: ' + money(receipt.cash_received) + '<br>Change: ' + money(receipt.change_due)}</p>
                     <button class="button button-secondary" type="button" id="print-customer-receipt">Print Receipt</button>`;
                 document.getElementById('print-customer-receipt').addEventListener('click', () => window.print());
             }

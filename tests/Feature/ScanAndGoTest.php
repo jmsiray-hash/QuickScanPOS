@@ -414,7 +414,8 @@ class ScanAndGoTest extends TestCase
             'cash_received' => 30,
         ])->assertOk()
             ->assertJsonPath('receipt.store_name', 'Green Basket Market')
-            ->assertJsonPath('receipt.store_address', "12 Market Road\nQuezon City");
+            ->assertJsonPath('receipt.store_address', "12 Market Road\nQuezon City")
+            ->assertJsonPath('customer_cart_url', route('shop.cart', $cart->token));
 
         $sale = \App\Models\Sale::findOrFail($checkout->json('sale_id'));
         $this->assertSame($sale->id, $cart->fresh()->sale_id);
@@ -423,6 +424,9 @@ class ScanAndGoTest extends TestCase
             ->assertJsonPath('cart.status', 'paid')
             ->assertJsonPath('cart.receipt.paid', true)
             ->assertJsonPath('cart.receipt.store_name', 'Green Basket Market')
+            ->assertJsonPath('cart.receipt.customer_name', 'Receipt Shopper')
+            ->assertJsonPath('cart.receipt.cash_received', 30)
+            ->assertJsonPath('cart.receipt.change_due', 5)
             ->assertJsonPath('cart.receipt.items.0.name', 'Test PHONE-RECEIPT-1')
             ->assertJsonPath('cart.receipt.total', 25);
 
@@ -432,7 +436,9 @@ class ScanAndGoTest extends TestCase
             ->assertSee('PAID RECEIPT #${receipt.id}', false)
             ->assertSee('Rate our service')
             ->assertSee('mobile-receipt', false)
-            ->assertSee('renderReceipt(cart.receipt)', false);
+            ->assertSee('renderReceipt(cart.receipt)', false)
+            ->assertSee('Customer: ${escapeHtml(receipt.customer_name || cart.customer_name || \'Walk-in customer\')}', false)
+            ->assertSee('Change: \' + money(receipt.change_due)', false);
         $this->get(route('sales.show', $sale))
             ->assertOk()
             ->assertSee('Green Basket Market')
