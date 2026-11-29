@@ -21,7 +21,7 @@
                     <form method="POST" action="{{ route('pos.shift.open') }}" class="shift-open-form">
                         @csrf
                         <input type="hidden" name="cashier_dashboard" value="1">
-                        <label for="cashier-opening-fund">Opening fund (₱)</label>
+                        <label class="sr-only" for="cashier-opening-fund">Opening fund (₱)</label>
                         <input id="cashier-opening-fund" name="opening_cash" type="number" step="0.01" min="0" required>
                         @error('opening_cash')<p class="shift-form-error">{{ $message }}</p>@enderror
                         <button class="cashier-primary-button" type="submit">Open Shift</button>
@@ -1680,8 +1680,15 @@
             .cashier-app-shell .site-content { height:auto; min-height:calc(100vh - 130px); overflow:visible; padding:12px; }
             .cashier-app-main { height:auto; min-height:calc(100vh - 54px); overflow:visible; }
             .cashier-app { min-height:calc(100vh - 54px); }
-            .cashier-topbar { flex-wrap:wrap; }
-            .cashier-topbar-actions { flex-basis:100%; justify-content:flex-start; }
+            .cashier-topbar { flex-wrap:nowrap; gap:5px; }
+            .cashier-back-button { height:30px; width:30px; }
+            .cashier-title-group { flex:0 1 auto; gap:4px; min-width:0; }
+            .cashier-brand-logo { height:24px; width:24px; }
+            .cashier-topbar h1 { font-size:.84rem; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+            .cashier-topbar-actions { flex:0 1 auto; justify-content:flex-end; }
+            .shift-open-form { flex-wrap:nowrap; gap:4px; }
+            .shift-open-form input { flex-basis:68px; padding:4px 5px; }
+            .shift-open-form .cashier-primary-button { font-size:.62rem; padding:5px 6px; }
             .cashier-register-layout { display:flex; flex-direction:column; }
             .cashier-workspace { display:grid; flex:none; grid-template-columns:1fr; }
             .cashier-app.mobile-cart-focus .cashier-workspace { display:block; }
@@ -1703,10 +1710,12 @@
         }
         @media(max-width:520px) {
             .cashier-app-shell { padding-left:0; padding-right:0; }
-            .cashier-topbar { align-items:center; flex-wrap:wrap; gap:7px; }
-            .cashier-title-group { flex:1; flex-direction:row; flex-wrap:wrap; gap:6px; }
-            .shift-open-form { align-items:stretch; flex-direction:column; }
-            .shift-open-form input { width:100%; }
+            .cashier-topbar { align-items:center; flex-wrap:nowrap; gap:4px; }
+            .cashier-title-group { flex:0 1 auto; flex-direction:row; flex-wrap:nowrap; gap:3px; }
+            .cashier-brand-logo { height:20px; width:20px; }
+            .cashier-topbar h1 { font-size:.72rem; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+            .shift-open-form { align-items:center; flex-direction:row; flex-wrap:nowrap; }
+            .shift-open-form input { width:68px; }
             .cashier-shift-actions { flex-wrap:wrap; justify-content:flex-start; }
             .end-shift-dialog-actions { flex-direction:column-reverse; }
             .end-shift-cancel,.end-shift-confirm { min-height:42px; width:100%; }
@@ -1714,8 +1723,7 @@
             .catalog-pane,.cart-pane { padding:10px; }
             .catalog-product-image { height:82px; }
             .cashier-app-main { padding:0; }
-            .cashier-topbar { flex-wrap:wrap; }
-            .cashier-topbar-actions { flex-wrap:wrap; justify-content:flex-start; }
+            .cashier-topbar-actions { flex-wrap:nowrap; justify-content:flex-end; }
             .catalog-view-switch { overflow-x:auto; }
             .catalog-view-tab { flex:none; }
             .cashier-action-tray { bottom:0; justify-content:space-around; margin:8px -2px 0; position:sticky; z-index:5; }
