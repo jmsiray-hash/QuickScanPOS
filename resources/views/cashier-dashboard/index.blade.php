@@ -292,16 +292,6 @@
             <a id="cashier-phone-link" href="#" target="_blank" rel="noopener" hidden>Open phone verification page</a>
         </dialog>
 
-        <dialog id="sale-complete-dialog" class="sale-dialog" aria-labelledby="sale-complete-title">
-            <div class="sale-dialog-icon">✓</div>
-            <h2 id="sale-complete-title">Payment complete</h2>
-            <p id="sale-complete-message"></p>
-            <div class="sale-dialog-actions">
-                <a id="sale-receipt-link" class="cashier-secondary-button" href="#" target="_blank" rel="noopener">View receipt</a>
-                <button id="print-sale-receipt" class="cashier-primary-button" type="button">Print receipt</button>
-                <button id="close-sale-dialog" class="cashier-primary-button" type="button">Continue</button>
-            </div>
-        </dialog>
         <dialog id="payment-dialog" class="payment-dialog" aria-labelledby="payment-dialog-title">
             <header class="payment-dialog-header">
                 <div>
@@ -788,7 +778,11 @@
                     document.getElementById('wallet-payment-fields').hidden = true;
                     document.getElementById('payment-error').hidden = true;
                     document.getElementById('payment-success').textContent =
-                        `Sale #${completedSale.sale_id} · Paid ${money(completedSale.receipt.total)} by ${completedSale.receipt.payment_method.toUpperCase()}.`;
+                        `Sale #${completedSale.sale_id} · Paid ${money(completedSale.receipt.total)} by ${completedSale.receipt.payment_method.toUpperCase()}`
+                        + (completedSale.receipt.cash_received === null ? '' : ` · Change ${money(completedSale.receipt.change_due)}`)
+                        + (completedSale.customer_cart_url
+                            ? ' · Receipt displayed on the customer Scan & Go QR.'
+                            : ` · Customer: ${completedSale.receipt.customer_name || 'Walk-in customer'}.`);
                     document.getElementById('payment-success').hidden = false;
                     button.disabled = false;
                     button.textContent = 'Print receipt';
@@ -1220,13 +1214,6 @@
                 receipt.searchParams.set('print', '1');
                 window.open(receipt.toString(), '_blank', 'noopener');
             }
-            function openReceiptPrinter(receiptUrl) {
-                const receipt = new URL(receiptUrl, window.location.href);
-                window.open(receipt.toString(), '_blank', 'noopener');
-            }
-            document.getElementById('print-sale-receipt').addEventListener('click', () => {
-                openReceiptPrinter(document.getElementById('sale-receipt-link').href);
-            });
             document.getElementById('close-payment-dialog').addEventListener('click', () => paymentDialog.close());
             paymentDialog.addEventListener('click', event => {
                 if (event.target === paymentDialog) paymentDialog.close();
@@ -1292,14 +1279,6 @@
                         special_discount_id_number: document.getElementById('discount-id').value.trim() || null,
                     });
                     completedSale = result;
-                    document.getElementById('sale-receipt-link').href = result.receipt_url;
-                    document.getElementById('sale-receipt-link').textContent = 'View / Print Receipt';
-                    document.getElementById('sale-complete-message').textContent =
-                        `Sale #${result.sale_id} · Paid ${money(result.receipt.total)} by ${result.receipt.payment_method.toUpperCase()}`
-                        + (result.receipt.cash_received === null ? '' : ` · Change ${money(result.receipt.change_due)}`)
-                        + (result.customer_cart_url
-                            ? ' · Receipt displayed on the customer Scan & Go QR.'
-                            : ` · Customer: ${result.receipt.customer_name || 'Walk-in customer'}.`);
                     renderCart(result.cart);
                     document.getElementById('cash-received').value = '';
                     document.getElementById('payment-reference').value = '';
@@ -1311,8 +1290,6 @@
                     document.querySelectorAll('.payment-option').forEach(option => option.classList.toggle('selected', option.dataset.method === 'cash'));
                     document.getElementById('cash-payment-fields').hidden = false;
                     document.getElementById('wallet-payment-fields').hidden = true;
-                    paymentDialog.close();
-                    document.getElementById('sale-complete-dialog').showModal();
                 } catch (error) {
                     document.getElementById('payment-error').textContent = error.message || 'Payment failed. Your cart is still available; correct the issue and try again.';
                     document.getElementById('payment-error').hidden = false;
@@ -1321,10 +1298,6 @@
                     submitting = false;
                     updatePaymentState();
                 }
-            });
-            document.getElementById('close-sale-dialog').addEventListener('click', () => {
-                document.getElementById('sale-complete-dialog').close();
-                notice.textContent = '';
             });
             const endShiftDialog = document.getElementById('end-shift-dialog');
             const endShiftButton = document.getElementById('end-shift-button');
