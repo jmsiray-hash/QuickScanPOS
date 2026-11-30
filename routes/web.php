@@ -50,6 +50,7 @@ Route::get('/products/{product}/image',[ProductController::class,'image'])->name
 Route::middleware('auth')->group(function(){
  Route::get('/cashier-dashboard',[CashierDashboardController::class,'index'])->name('cashier-dashboard');
  Route::get('/cashier-dashboard/scan-report',[CashierDashboardController::class,'scanReport'])->name('cashier-dashboard.scan-report');
+ Route::delete('/cashier-dashboard/customer-carts/{customerCart}',[CashierDashboardController::class,'deleteCustomerCart'])->name('cashier-dashboard.customer-cart.delete');
  Route::get('/cashier-dashboard/sales-summary',[CashierDashboardController::class,'salesSummary'])->name('cashier-dashboard.sales-summary');
  Route::get('/cashier-dashboard/sales-report',[CashierDashboardController::class,'salesReport'])->name('cashier-dashboard.sales-report');
  Route::get('/customer-activity',[CustomerActivityController::class,'index'])->name('customer-activity.index');

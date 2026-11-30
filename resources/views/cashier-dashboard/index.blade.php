@@ -138,6 +138,17 @@
                         <p id="report-refresh-status">Updated just now</p>
                     </div>
                     <div id="scan-report-list" class="scan-report-list" aria-live="polite"></div>
+                    <dialog id="scan-cart-actions-dialog" class="scan-cart-actions-dialog" aria-labelledby="scan-cart-actions-title">
+                        <p class="cashier-kicker">CUSTOMER CHECKOUT</p>
+                        <h2 id="scan-cart-actions-title">Customer cart</h2>
+                        <p id="scan-cart-actions-description"></p>
+                        <div class="scan-cart-action-buttons">
+                            <a id="scan-cart-view-link" class="scan-cart-view-link" href="#">Display current cart</a>
+                            <button id="scan-cart-delete-button" class="scan-cart-delete-button" type="button">Delete cart</button>
+                            <button id="scan-cart-actions-close" class="scan-cart-actions-close" type="button">Cancel</button>
+                        </div>
+                        <p id="scan-cart-actions-status" role="status" hidden></p>
+                    </dialog>
                 </section>
                 <section id="sales-report-view" class="sales-report-view" role="tabpanel" hidden>
                     <div class="sales-report-heading">
@@ -425,6 +436,11 @@
             const customerQrReader = document.getElementById('customer-qr-reader');
             const customerQrDialog = document.getElementById('customer-qr-dialog');
             const customerQrStatus = document.getElementById('customer-qr-status');
+            const scanCartActionsDialog = document.getElementById('scan-cart-actions-dialog');
+            const scanCartViewLink = document.getElementById('scan-cart-view-link');
+            const scanCartDeleteButton = document.getElementById('scan-cart-delete-button');
+            const scanCartActionsDescription = document.getElementById('scan-cart-actions-description');
+            const scanCartActionsStatus = document.getElementById('scan-cart-actions-status');
             const cashierPhoneDialog = document.getElementById('cashier-phone-dialog');
             let customerQrScanner = null;
             let customerQrScanInProgress = false;
@@ -580,7 +596,9 @@
                     <article class="scan-report-row">
                         <div class="scan-report-avatar" aria-hidden="true">${escapeHtml((scan.customer || '?').trim().charAt(0).toUpperCase())}</div>
                         <div class="scan-report-customer">
-                            ${scan.activity_url
+                            ${scan.delete_url && scan.activity_url
+                                ? `<button class="scan-report-customer-action" type="button" data-scan-customer="${escapeHtml(scan.customer)}" data-scan-token="${escapeHtml(scan.token)}" data-scan-activity-url="${escapeHtml(scan.activity_url)}" data-scan-delete-url="${escapeHtml(scan.delete_url)}"><strong>${escapeHtml(scan.customer)}</strong></button>`
+                                : scan.activity_url
                                 ? `<a class="scan-report-customer-link" href="${escapeHtml(scan.activity_url)}" aria-label="View ${escapeHtml(scan.customer)} customer activity"><strong>${escapeHtml(scan.customer)}</strong></a>`
                                 : `<strong>${escapeHtml(scan.customer)}</strong>`}
                             <span>${escapeHtml(scan.token)} · ${Number(scan.item_count)} ${Number(scan.item_count) === 1 ? 'item' : 'items'}</span>
@@ -590,12 +608,42 @@
                             <time>${escapeHtml(scan.scanned_at)}</time>
                         </div>
                         <div class="scan-report-total">${scan.total === null ? '—' : money(scan.total)}</div>
-                        ${scan.activity_url
+                        ${scan.delete_url && scan.activity_url
+                            ? `<button class="scan-report-open scan-report-open-action" type="button" aria-label="Manage ${escapeHtml(scan.customer)} checkout cart" data-scan-customer="${escapeHtml(scan.customer)}" data-scan-token="${escapeHtml(scan.token)}" data-scan-activity-url="${escapeHtml(scan.activity_url)}" data-scan-delete-url="${escapeHtml(scan.delete_url)}">↗</button>`
+                            : scan.activity_url
                             ? `<a class="scan-report-open" href="${escapeHtml(scan.activity_url)}" aria-label="View ${escapeHtml(scan.customer)} customer activity">↗</a>`
                             : '<span class="scan-report-open-placeholder"></span>'}
                     </article>
                 `).join('');
             }
+            document.getElementById('scan-report-list').addEventListener('click', event => {
+                const customerAction = event.target.closest('.scan-report-customer-action, .scan-report-open-action');
+                if (!customerAction) return;
+                scanCartActionsDescription.textContent = customerAction.dataset.scanCustomer + ' · ' + customerAction.dataset.scanToken;
+                scanCartViewLink.href = customerAction.dataset.scanActivityUrl;
+                scanCartDeleteButton.dataset.deleteUrl = customerAction.dataset.scanDeleteUrl;
+                scanCartActionsStatus.hidden = true;
+                scanCartActionsStatus.textContent = '';
+                scanCartActionsDialog.showModal();
+            });
+            document.getElementById('scan-cart-actions-close').addEventListener('click', () => scanCartActionsDialog.close());
+            scanCartActionsDialog.addEventListener('click', event => {
+                if (event.target === scanCartActionsDialog) scanCartActionsDialog.close();
+            });
+            scanCartDeleteButton.addEventListener('click', async () => {
+                if (!window.confirm('Delete this customer cart and all of its items? This cannot be undone.')) return;
+                scanCartDeleteButton.disabled = true;
+                try {
+                    await request(scanCartDeleteButton.dataset.deleteUrl, 'DELETE');
+                    scanCartActionsDialog.close();
+                    await refreshScanReport();
+                } catch (error) {
+                    scanCartActionsStatus.textContent = error.message || 'The customer cart could not be deleted.';
+                    scanCartActionsStatus.hidden = false;
+                } finally {
+                    scanCartDeleteButton.disabled = false;
+                }
+            });
             async function refreshScanReport() {
                 const result = await request(scanReportUrl);
                 renderScanReports(result.scans, result.today_count);
@@ -2103,16 +2151,28 @@
         .scan-report-customer { display:grid; min-width:0; }
         .scan-report-customer-link { min-width:0; text-decoration:none; }
         .scan-report-customer-link:hover strong,.scan-report-customer-link:focus-visible strong { color:#65e8c1; text-decoration:underline; }
+        .scan-report-customer-action { background:transparent; border:0; cursor:pointer; font:inherit; min-width:0; padding:0; text-align:left; }
+        .scan-report-customer-action:hover strong,.scan-report-customer-action:focus-visible strong { color:#65e8c1; text-decoration:underline; }
         .scan-report-customer strong { color:#e7f0f4; font-size:.72rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         .scan-report-customer span,.scan-report-meta time { color:#8397a5; font-size:.6rem; }
         .scan-report-meta { align-items:flex-end; display:flex; flex-direction:column; gap:3px; }
         .scan-status { background:#203442; border:1px solid #344d5c; border-radius:999px; color:#b2c2cc; font-size:.53rem; font-weight:800; letter-spacing:.03em; padding:2px 6px; }
         .scan-status.is-paid { background:#0d342e; border-color:#1b6658; color:#8ce5c8; }
         .scan-report-total { color:#d9f7ed; font-size:.7rem; font-variant-numeric:tabular-nums; text-align:right; }
-        .scan-report-open { align-items:center; border:1px solid #345162; border-radius:6px; color:#92d8c8; display:flex; font-size:.8rem; height:25px; justify-content:center; text-decoration:none; width:25px; }
+        .scan-report-open { align-items:center; background:transparent; border:1px solid #345162; border-radius:6px; color:#92d8c8; cursor:pointer; display:flex; font-family:inherit; font-size:.8rem; height:25px; justify-content:center; padding:0; text-decoration:none; width:25px; }
         .scan-report-open:hover { background:#14574f; border-color:#24a28f; }
         .scan-report-open-placeholder { width:25px; }
         .scan-report-empty { align-items:center; color:#8498a7; display:flex; flex:1; flex-direction:column; justify-content:center; min-height:190px; text-align:center; }
+        .scan-cart-actions-dialog { background:#12212d; border:1px solid #315164; border-radius:16px; color:#e7eef6; max-width:380px; padding:24px; width:calc(100% - 28px); }
+        .scan-cart-actions-dialog::backdrop { backdrop-filter:blur(3px); background:rgba(2,8,15,.72); }
+        .scan-cart-actions-dialog h2 { margin:2px 0 8px; }
+        .scan-cart-actions-dialog>p:not(.cashier-kicker) { color:#9cb0bc; overflow-wrap:anywhere; }
+        .scan-cart-action-buttons { display:grid; gap:9px; margin-top:18px; }
+        .scan-cart-view-link,.scan-cart-delete-button,.scan-cart-actions-close { align-items:center; border:1px solid #345162; border-radius:8px; cursor:pointer; display:flex; font:inherit; font-size:.85rem; font-weight:750; justify-content:center; min-height:42px; padding:9px 12px; text-decoration:none; }
+        .scan-cart-view-link { background:#087e70; border-color:#159b88; color:#fff; }
+        .scan-cart-delete-button { background:#48282c; border-color:#8a4548; color:#ffd7d8; }
+        .scan-cart-actions-close { background:#1b2b37; color:#d5e0e7; }
+        #scan-cart-actions-status { color:#ffb7b7; font-size:.8rem; margin-bottom:0; }
         .scan-report-empty>span { color:#4e8d82; font-size:2rem; }
         .scan-report-empty strong { color:#d3e2e8; font-size:.85rem; }
         .scan-report-empty p { font-size:.68rem; margin:3px 0; }

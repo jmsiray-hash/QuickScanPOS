@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Product;
 use App\Models\CashierShift;
 use App\Models\CashierCustomerScan;
+use App\Models\CustomerCart;
 use App\Models\Sale;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
@@ -89,6 +91,26 @@ class CashierDashboardController extends Controller
                 ->whereDate('scanned_at', today())
                 ->count(),
         ]);
+    }
+
+    public function deleteCustomerCart(Request $request, CustomerCart $customerCart): JsonResponse
+    {
+        abort_unless(
+            CashierCustomerScan::query()
+                ->where('cashier_id', $request->user()->id)
+                ->where('customer_cart_id', $customerCart->id)
+                ->exists(),
+            404,
+        );
+
+        DB::transaction(function () use ($customerCart): void {
+            $cart = CustomerCart::query()->lockForUpdate()->findOrFail($customerCart->id);
+            abort_unless(in_array($cart->status, ['ready_for_checkout', 'verified_ready'], true), 409);
+
+            $cart->delete();
+        });
+
+        return response()->json(['message' => 'The customer checkout cart was deleted.']);
     }
 
     public function salesSummary(Request $request): JsonResponse
@@ -179,6 +201,10 @@ class CashierDashboardController extends Controller
                 'total' => $scan->customerCart?->sale?->total,
                 'activity_url' => $scan->customer_cart_id !== null
                     ? route('customer-activity.show', $scan->customer_cart_id)
+                    : null,
+                'delete_url' => $scan->customerCart !== null
+                    && in_array($scan->customerCart->status, ['ready_for_checkout', 'verified_ready'], true)
+                    ? route('cashier-dashboard.customer-cart.delete', $scan->customerCart)
                     : null,
             ])
             ->all();

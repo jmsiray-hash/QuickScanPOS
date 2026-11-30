@@ -42,6 +42,11 @@
             <h2>Processing Transaction</h2>
             <p>The cashier has scanned your cart. Please wait while your order is completed.</p>
         </section>
+        <section id="cancelled-panel" class="processing-panel" hidden aria-live="polite">
+            <p class="shop-eyebrow">CART UNAVAILABLE</p>
+            <h2>This checkout cart was cancelled</h2>
+            <p>Please ask the cashier for help or start a new shopping cart.</p>
+        </section>
         <section id="paid-panel" class="paid-panel" hidden aria-live="polite">
             <div class="checkout-success-mark" role="img" aria-label="Transaction complete">
                 <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29"></circle><path d="m17 33 10 10 21-23"></path></svg>
@@ -83,6 +88,7 @@
             const finish = document.getElementById('finish-shopping');
             const qrDialog = document.getElementById('cashier-qr-dialog');
             const processingPanel = document.getElementById('processing-panel');
+            const cancelledPanel = document.getElementById('cancelled-panel');
             const qrStatus = document.getElementById('cashier-qr-status');
             const paidPanel = document.getElementById('paid-panel');
             const receiptPrinterStatus = document.getElementById('receipt-printer-status');
@@ -118,7 +124,11 @@
                     body: method === 'GET' ? undefined : JSON.stringify(data),
                 });
                 const result = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(result.message || 'The request could not be completed.');
+                if (!response.ok) {
+                    const error = new Error(result.message || 'The request could not be completed.');
+                    error.status = response.status;
+                    throw error;
+                }
                 return result;
             };
 
@@ -143,6 +153,11 @@
                             render();
                         }
                     } catch (error) {
+                        if (error.status === 404 || error.status === 410) {
+                            cart = { ...cart, status: 'expired', items: [], total_pieces: 0, grand_total: 0 };
+                            render();
+                            return;
+                        }
                         console.error('Could not refresh Scan & Go cart status.', error);
                         retryDelay = 5000;
                     } finally {
@@ -215,9 +230,11 @@
             function render() {
                 const editable = cart.status === 'shopping';
                 const paid = cart.status === 'paid';
+                const cancelled = cart.status === 'expired';
                 const processing = Boolean(cart.cashier_scanned_at) && !paid && cart.status !== 'expired';
-                cartContent.hidden = processing || paid;
+                cartContent.hidden = processing || paid || cancelled;
                 processingPanel.hidden = !processing;
+                cancelledPanel.hidden = !cancelled;
                 paidPanel.hidden = !paid;
                 receiptPrinterStatus.hidden = !cart.receipt_printed_at;
                 if (!receiptPrinterStatus.hidden) {

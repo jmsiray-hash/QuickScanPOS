@@ -373,14 +373,90 @@ class SalesAndInventoryTest extends TestCase
             ->assertSee('formatsToSupport: formats')
             ->assertSee('Dashboard Shopper')
             ->assertSee('CART-REPORT-0001')
-            ->assertSee('scan-report-customer-link', false);
+            ->assertSee('scan-report-customer-action', false)
+            ->assertSee('scan-cart-actions-dialog', false)
+            ->assertSee('Display current cart');
 
         $this->getJson(route('cashier-dashboard.scan-report'))
             ->assertOk()
             ->assertJsonPath('today_count', 1)
             ->assertJsonPath('scans.0.customer', 'Dashboard Shopper')
             ->assertJsonPath('scans.0.item_count', 2)
-            ->assertJsonPath('scans.0.activity_url', route('customer-activity.show', $cart));
+            ->assertJsonPath('scans.0.activity_url', route('customer-activity.show', $cart))
+            ->assertJsonPath('scans.0.delete_url', route('cashier-dashboard.customer-cart.delete', $cart));
+    }
+
+    public function test_cashier_can_delete_only_an_eligible_customer_cart_they_scanned(): void
+    {
+        $product = $this->product('QR-DELETE-1', 'Delete Item', 5);
+        $cart = CustomerCart::create([
+            'token' => 'CART-DELETE-0001',
+            'customer_name' => 'Delete Shopper',
+            'status' => 'ready_for_checkout',
+            'expires_at' => now()->addHour(),
+        ]);
+        CustomerCartItem::create([
+            'customer_cart_id' => $cart->id,
+            'product_id' => $product->id,
+            'qty' => 2,
+            'price' => 2,
+        ]);
+        \App\Models\CashierCustomerScan::create([
+            'cashier_id' => auth()->id(),
+            'customer_cart_id' => $cart->id,
+            'cart_token' => $cart->token,
+            'customer_name' => $cart->customer_name,
+            'item_count' => 2,
+            'scanned_at' => now(),
+        ]);
+
+        $this->deleteJson(route('cashier-dashboard.customer-cart.delete', $cart))
+            ->assertOk()
+            ->assertJsonPath('message', 'The customer checkout cart was deleted.');
+        $this->assertDatabaseMissing('customer_carts', ['id' => $cart->id]);
+        $this->assertDatabaseMissing('customer_cart_items', ['customer_cart_id' => $cart->id]);
+        $this->assertDatabaseHas('cashier_customer_scans', [
+            'cart_token' => $cart->token,
+            'customer_cart_id' => null,
+        ]);
+
+        $paidCart = CustomerCart::create([
+            'token' => 'CART-DELETE-PAID1',
+            'customer_name' => 'Paid Shopper',
+            'status' => 'paid',
+            'expires_at' => now()->addHour(),
+        ]);
+        \App\Models\CashierCustomerScan::create([
+            'cashier_id' => auth()->id(),
+            'customer_cart_id' => $paidCart->id,
+            'cart_token' => $paidCart->token,
+            'customer_name' => $paidCart->customer_name,
+            'item_count' => 0,
+            'scanned_at' => now(),
+        ]);
+
+        $this->deleteJson(route('cashier-dashboard.customer-cart.delete', $paidCart))
+            ->assertConflict();
+        $this->assertDatabaseHas('customer_carts', ['id' => $paidCart->id, 'status' => 'paid']);
+
+        $unassignedCart = CustomerCart::create([
+            'token' => 'CART-DELETE-OTHER1',
+            'customer_name' => 'Other Register Shopper',
+            'status' => 'ready_for_checkout',
+            'expires_at' => now()->addHour(),
+        ]);
+        \App\Models\CashierCustomerScan::create([
+            'cashier_id' => User::factory()->create(['role' => 'cashier'])->id,
+            'customer_cart_id' => $unassignedCart->id,
+            'cart_token' => $unassignedCart->token,
+            'customer_name' => $unassignedCart->customer_name,
+            'item_count' => 0,
+            'scanned_at' => now(),
+        ]);
+
+        $this->deleteJson(route('cashier-dashboard.customer-cart.delete', $unassignedCart))
+            ->assertNotFound();
+        $this->assertDatabaseHas('customer_carts', ['id' => $unassignedCart->id]);
     }
 
     public function test_cashier_dashboard_sales_report_is_date_filtered_and_scoped_to_the_signed_in_cashier(): void
