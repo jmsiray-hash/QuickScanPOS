@@ -179,8 +179,11 @@ class SalesAndInventoryTest extends TestCase
             ->assertSee('Connect cashier phone')
             ->assertSee('register-customer-search')
             ->assertSee('line-discount-type')
+            ->assertSee('line-discount-mode')
+            ->assertSee('line-discount-value')
             ->assertSee('register-discount-hint')
-            ->assertSee('Select a customer above to enable item-level store discounts.')
+            ->assertSee('Apply a manual discount to any item')
+            ->assertSee('Amount per unit')
             ->assertDontSee('Apply discount')
             ->assertDontSee('id="open-discount"', false);
 
@@ -337,9 +340,9 @@ class SalesAndInventoryTest extends TestCase
         ->assertSee('Current sale')
         ->assertDontSee('Apply discount')
         ->assertDontSee('id="discount-panel"', false)
-        ->assertSee("select.disabled = !cart.customer_id;", false)
-        ->assertSee("input.disabled = !cart.customer_id || item?.discount_type !== 'store';", false)
-        ->assertSee('Select customer first')
+        ->assertSee("select.disabled = !item?.discount_type;", false)
+        ->assertSee("amountOption.disabled = item?.discount_type === 'store';", false)
+        ->assertSee('Apply a manual discount to any item')
         ->assertSee('payment-dialog', false)
         ->assertSee('id="open-payment-dialog" class="open-payment-button" type="button"', false)
         ->assertSee('paymentDialog.showModal()', false)
@@ -839,6 +842,68 @@ class SalesAndInventoryTest extends TestCase
             'promo_unit_price' => 1.5,
             'discount_amount' => 0.5,
             'line_total' => 1.5,
+        ]);
+    }
+
+    public function test_cashier_can_apply_percentage_or_per_unit_discount_to_an_individual_item(): void
+    {
+        config(['pos.vat_rate' => 0]);
+        $cashier = auth()->user();
+        CashierShift::create(['user_id' => $cashier->id, 'opening_cash' => 100, 'opened_at' => now()]);
+        $product = $this->product('MANUAL-LINE-DISCOUNT', 'Discounted item', 5);
+        $product->update(['selling_price' => 10]);
+        $this->postJson(route('pos.scan'), ['code' => $product->barcode])->assertOk();
+
+        $this->postJson(route('pos.cart.update'), [
+            'product_id' => $product->id,
+            'quantity' => 2,
+            'discount_type' => 'manual',
+            'discount_mode' => 'percent',
+            'discount_value' => 10,
+        ])->assertOk()
+            ->assertJsonPath('cart.items.0.discount_amount', 2)
+            ->assertJsonPath('cart.items.0.line_total', 18);
+
+        $this->postJson(route('pos.cart.update'), [
+            'product_id' => $product->id,
+            'quantity' => 2,
+            'discount_type' => 'manual',
+            'discount_mode' => 'amount',
+            'discount_value' => 1,
+        ])->assertOk()
+            ->assertJsonPath('cart.items.0.discount_mode', 'amount')
+            ->assertJsonPath('cart.items.0.discount_value', 1)
+            ->assertJsonPath('cart.items.0.discount_amount', 2)
+            ->assertJsonPath('cart.items.0.line_total', 18);
+
+        $this->postJson(route('pos.cart.update'), [
+            'product_id' => $product->id,
+            'quantity' => 2,
+            'discount_type' => 'manual',
+            'discount_mode' => 'amount',
+            'discount_value' => 10.01,
+        ])->assertUnprocessable();
+
+        $this->postJson(route('pos.cart.update'), [
+            'product_id' => $product->id,
+            'quantity' => 2,
+            'discount_type' => 'store',
+            'discount_mode' => 'percent',
+            'discount_value' => 10,
+        ])->assertUnprocessable();
+
+        $checkout = $this->postJson(route('pos.checkout'), [
+            'payment_method' => 'cash',
+            'cash_received' => 20,
+        ])->assertOk()
+            ->assertJsonPath('receipt.items.0.discount_amount', 2);
+
+        $this->assertDatabaseHas('sale_items', [
+            'sale_id' => $checkout->json('sale_id'),
+            'discount_type' => 'manual',
+            'discount_percent' => 10,
+            'discount_amount' => 2,
+            'line_total' => 18,
         ]);
     }
 

@@ -202,7 +202,7 @@
                         <button id="clear-register-customer" type="button" hidden>Clear customer</button>
                     </div>
                     <p id="register-customer-message" class="cart-customer-message" role="status" hidden></p>
-                    <p id="register-discount-hint" class="cart-discount-hint">Select a customer above to enable item-level store discounts.</p>
+                    <p id="register-discount-hint" class="cart-discount-hint">Apply a manual discount to any item; Store / loyalty discounts require a selected customer and follow their monthly limit.</p>
                 </section>
                 <div id="cart-empty" class="cart-empty">
                     <span aria-hidden="true">▤</span>
@@ -1191,20 +1191,29 @@
                                 <button type="button" class="quantity-button" data-action="plus" data-id="${item.product_id}" aria-label="Increase quantity">+</button>
                                 <button type="button" class="remove-line" data-id="${item.product_id}">Remove</button>
                             </div>
+                            ${Number(item.discount_amount || 0) > 0 ? `<small class="cart-line-discount-applied">Savings on this item: −${money(item.discount_amount)}</small>` : ''}
                             <div class="cart-line-discount">
                                 <label>
-                                    <span>Discount</span>
-                                    <select class="line-discount-type" data-id="${item.product_id}" ${cart.customer_id ? '' : 'disabled'}>
-                                        <option value="" ${!item.discount_type ? 'selected' : ''}>${cart.customer_id ? 'None' : 'Select customer first'}</option>
-                                        <option value="store" ${item.discount_type === 'store' ? 'selected' : ''}>Store / loyalty</option>
+                                    <span>Discount type</span>
+                                    <select class="line-discount-type" data-id="${item.product_id}">
+                                        <option value="" ${!item.discount_type ? 'selected' : ''}>None</option>
+                                        <option value="manual" ${item.discount_type === 'manual' ? 'selected' : ''}>Manual</option>
+                                        <option value="store" ${item.discount_type === 'store' ? 'selected' : ''} ${cart.customer_id ? '' : 'disabled'}>Store / loyalty</option>
                                     </select>
                                 </label>
                                 <label>
-                                    <span>Percent</span>
-                                    <input class="line-discount-percent" data-id="${item.product_id}" type="number" min="0" max="100" step="0.01" value="${Number(item.discount_percent || 0)}" ${cart.customer_id && item.discount_type === 'store' ? '' : 'disabled'}>
+                                    <span>Discount unit</span>
+                                    <select class="line-discount-mode" data-id="${item.product_id}" ${item.discount_type ? '' : 'disabled'}>
+                                        <option value="percent" ${(item.discount_mode || 'percent') === 'percent' ? 'selected' : ''}>Percent (%)</option>
+                                        <option value="amount" ${item.discount_mode === 'amount' ? 'selected' : ''} ${item.discount_type === 'store' ? 'disabled' : ''}>Amount per unit (₱)</option>
+                                    </select>
                                 </label>
                                 <label>
-                                    <span>Promo price</span>
+                                    <span>Discount value</span>
+                                    <input class="line-discount-value" data-id="${item.product_id}" type="number" min="0" max="${item.discount_mode === 'amount' ? Number(item.unit_price) : 100}" step="0.01" value="${Number(item.discount_value ?? item.discount_percent ?? 0)}" ${item.discount_type ? '' : 'disabled'} aria-label="Discount value for ${escapeHtml(item.name)}">
+                                </label>
+                                <label>
+                                    <span>Set promo unit price</span>
                                     <input class="line-promo-price" data-id="${item.product_id}" type="number" min="0" step="0.01" value="${item.promo_price ?? ''}" placeholder="Optional">
                                 </label>
                             </div>
@@ -1232,12 +1241,19 @@
                 if (cart.customer_id) customerResults.value = String(cart.customer_id);
                 const discountHint = document.getElementById('register-discount-hint');
                 if (discountHint) discountHint.hidden = Boolean(cart.customer_id);
-                document.querySelectorAll('.line-discount-type').forEach(select => {
-                    select.disabled = !cart.customer_id;
+                document.querySelectorAll('.line-discount-mode').forEach(select => {
+                    const item = items.find(line => Number(line.product_id) === Number(select.dataset.id));
+                    select.disabled = !item?.discount_type;
+                    const amountOption = select.querySelector('option[value="amount"]');
+                    amountOption.disabled = item?.discount_type === 'store';
+                    if (item?.discount_type === 'store' && select.value === 'amount') {
+                        select.value = 'percent';
+                    }
                 });
-                document.querySelectorAll('.line-discount-percent').forEach(input => {
+                document.querySelectorAll('.line-discount-value').forEach(input => {
                     const item = items.find(line => Number(line.product_id) === Number(input.dataset.id));
-                    input.disabled = !cart.customer_id || item?.discount_type !== 'store';
+                    input.disabled = !item?.discount_type;
+                    input.max = item?.discount_mode === 'amount' ? Number(item.unit_price) : 100;
                 });
                 updatePaymentState();
             }
@@ -1268,6 +1284,12 @@
                         discount_type: Object.prototype.hasOwnProperty.call(overrides, 'discount_type')
                             ? overrides.discount_type
                             : (item.discount_type || null),
+                        discount_mode: Object.prototype.hasOwnProperty.call(overrides, 'discount_mode')
+                            ? overrides.discount_mode
+                            : (item.discount_mode || 'percent'),
+                        discount_value: Object.prototype.hasOwnProperty.call(overrides, 'discount_value')
+                            ? Number(overrides.discount_value || 0)
+                            : Number(item.discount_value ?? item.discount_percent ?? 0),
                         discount_percent: Object.prototype.hasOwnProperty.call(overrides, 'discount_percent')
                             ? Number(overrides.discount_percent || 0)
                             : Number(item.discount_percent || 0),
@@ -1335,17 +1357,30 @@
                 }
             });
             cartLines.addEventListener('change', event => {
-                const input = event.target.closest('.line-discount-type, .line-discount-percent, .line-promo-price');
+                const input = event.target.closest('.line-discount-type, .line-discount-mode, .line-discount-value, .line-promo-price');
                 if (!input || !cart) return;
                 const item = cart.items.find(line => Number(line.product_id) === Number(input.dataset.id));
                 if (!item) return;
                 const row = input.closest('.cart-line');
+                const promoInput = input.classList.contains('line-promo-price');
+                const discountType = promoInput && input.value !== ''
+                    ? null
+                    : row.querySelector('.line-discount-type').value || null;
+                let discountMode = row.querySelector('.line-discount-mode').value;
+                if (discountType === 'store' && discountMode === 'amount') {
+                    discountMode = 'percent';
+                }
+                const discountValue = Number(row.querySelector('.line-discount-value').value || 0);
                 updateLine(item, item.quantity, {
-                    discount_type: row.querySelector('.line-discount-type').value || null,
-                    discount_percent: Number(row.querySelector('.line-discount-percent').value || 0),
-                    promo_price: row.querySelector('.line-promo-price').value === ''
-                        ? null
-                        : Number(row.querySelector('.line-promo-price').value),
+                    discount_type: discountType,
+                    discount_mode: discountMode,
+                    discount_value: discountValue,
+                    discount_percent: discountMode === 'percent' ? discountValue : 0,
+                    promo_price: promoInput
+                        ? (input.value === '' ? null : Number(input.value))
+                        : (discountType ? null : (row.querySelector('.line-promo-price').value === ''
+                            ? null
+                            : Number(row.querySelector('.line-promo-price').value))),
                 }, input);
             });
             const clearCartDialog = document.getElementById('clear-cart-dialog');
@@ -2152,10 +2187,11 @@
         .quantity-button { background:#fff; border:1px solid #bdd8d2; border-radius:5px; color:#176d62; cursor:pointer; height:25px; width:28px; }
         .cart-line-controls>span { color:#233b40; font-size:.76rem; min-width:18px; text-align:center; }
         .remove-line { background:transparent; border:0; color:#b44848; cursor:pointer; font-size:.67rem; margin-left:3px; }
-        .cart-line-discount { display:grid; gap:5px; grid-template-columns:1fr .75fr 1fr; margin-top:6px; }
+        .cart-line-discount { display:grid; gap:5px; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:6px; }
         .cart-line-discount label { color:#6b7e83; display:grid; font-size:.58rem; gap:2px; min-width:0; }
         .cart-line-discount select,.cart-line-discount input { background:#fff; border:1px solid #d1e0de; border-radius:4px; color:#354c51; font:inherit; font-size:.63rem; min-width:0; padding:4px; width:100%; }
         .cart-line-discount :disabled { opacity:.58; }
+        .cart-line-discount-applied { color:#14745f; display:block; font-size:.66rem; font-weight:700; margin-top:4px; }
         .cart-item-eligibility { color:#397963; display:block; font-size:.61rem; margin-top:4px; }
         .cart-calculations { border-top:1px solid #d2e1df; flex:none; margin-top:5px; padding-top:4px; }
         .cart-calculations>div { align-items:center; color:#53686e; display:flex; font-size:.72rem; justify-content:space-between; padding:2px 0; }

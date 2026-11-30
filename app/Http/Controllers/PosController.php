@@ -266,7 +266,9 @@ class PosController extends Controller
         $validated = $request->validate([
             'product_id' => ['required', 'integer'],
             'quantity' => ['required', 'integer', 'min:0'],
-            'discount_type' => ['sometimes', 'nullable', 'in:store'],
+            'discount_type' => ['sometimes', 'nullable', 'in:store,manual'],
+            'discount_mode' => ['sometimes', 'in:percent,amount'],
+            'discount_value' => ['sometimes', 'numeric', 'min:0', 'max:99999999.99'],
             'discount_percent' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'promo_price' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:99999999.99'],
         ]);
@@ -295,11 +297,37 @@ class PosController extends Controller
             if (array_key_exists('discount_type', $validated)) {
                 $cart[$key]['discount_type'] = $validated['discount_type'] ?: null;
                 if ($cart[$key]['discount_type'] === null) {
+                    $cart[$key]['discount_mode'] = 'percent';
+                    $cart[$key]['discount_value'] = 0;
                     $cart[$key]['discount_percent'] = 0;
                 }
             }
-            if (array_key_exists('discount_percent', $validated) && ($cart[$key]['discount_type'] ?? null) !== null) {
-                $cart[$key]['discount_percent'] = (float) $validated['discount_percent'];
+            if (($cart[$key]['discount_type'] ?? null) !== null) {
+                if (array_key_exists('discount_mode', $validated)) {
+                    $cart[$key]['discount_mode'] = $validated['discount_mode'];
+                } elseif (! isset($cart[$key]['discount_mode'])) {
+                    $cart[$key]['discount_mode'] = 'percent';
+                }
+                if (array_key_exists('discount_value', $validated)) {
+                    $cart[$key]['discount_value'] = (float) $validated['discount_value'];
+                } elseif (array_key_exists('discount_percent', $validated)) {
+                    $cart[$key]['discount_value'] = (float) $validated['discount_percent'];
+                } elseif (! isset($cart[$key]['discount_value'])) {
+                    $cart[$key]['discount_value'] = (float) ($cart[$key]['discount_percent'] ?? 0);
+                }
+                if (($cart[$key]['discount_type'] ?? null) === 'store' && $cart[$key]['discount_mode'] !== 'percent') {
+                    return response()->json(['message' => 'Store / loyalty discounts must use a percentage.'], 422);
+                }
+                $unitPrice = (float) ($cart[$key]['unit_price'] ?? $product->selling_price);
+                if (
+                    $cart[$key]['discount_mode'] === 'amount'
+                    && (float) $cart[$key]['discount_value'] > $unitPrice
+                ) {
+                    return response()->json(['message' => 'The per-unit discount cannot exceed the item price.'], 422);
+                }
+                $cart[$key]['discount_percent'] = $cart[$key]['discount_mode'] === 'percent'
+                    ? (float) $cart[$key]['discount_value']
+                    : 0;
             }
             if (array_key_exists('promo_price', $validated)) {
                 $promoPrice = $validated['promo_price'] === null ? null : (float) $validated['promo_price'];
@@ -308,6 +336,14 @@ class PosController extends Controller
                     return response()->json(['message' => 'Promo price must be lower than the regular selling price.'], 422);
                 }
                 $cart[$key]['promo_price'] = $promoPrice;
+            }
+            if (($cart[$key]['promo_price'] ?? null) !== null) {
+                $cart[$key]['discount_type'] = null;
+                $cart[$key]['discount_mode'] = 'percent';
+                $cart[$key]['discount_value'] = 0;
+                $cart[$key]['discount_percent'] = 0;
+            } elseif (($cart[$key]['discount_type'] ?? null) !== null) {
+                $cart[$key]['promo_price'] = null;
             }
             $cart[$key]['senior_pwd_eligible'] = $product->senior_pwd_eligible;
             $this->assertDiscountEligible($cart[$key]);
@@ -491,9 +527,13 @@ class PosController extends Controller
                         && $promoUnitPrice === null;
 
                     $discountType = $promoUnitPrice !== null ? 'promo' : ($line['discount_type'] ?? null);
+                    $discountMode = $promoUnitPrice === null ? ($line['discount_mode'] ?? 'percent') : 'percent';
+                    $discountValue = (float) ($line['discount_value'] ?? $line['discount_percent'] ?? 0);
                     $discountPercent = $promoUnitPrice !== null
                         ? ($unitPrice > 0 ? round((($unitPrice - $promoUnitPrice) / $unitPrice) * 100, 2) : 0)
-                        : (float) ($line['discount_percent'] ?? 0);
+                        : ($discountMode === 'amount'
+                            ? 0
+                            : (float) ($line['discount_percent'] ?? $discountValue));
                     $this->assertDiscountEligible($line, $customer);
                     if ($eligibleForSpecial) {
                         $specialDiscountApplied = true;
@@ -504,11 +544,16 @@ class PosController extends Controller
                         $lineTotal = round($appliedBase - $discountAmount, 2);
                     } else {
                         $discountAmount = $promoUnitPrice === null
-                            ? round($appliedBase * $discountPercent / 100, 2)
+                            ? ($discountMode === 'amount'
+                                ? round(min($appliedBase, ($discountValue * $quantity) / $vatDivider), 2)
+                                : round($appliedBase * $discountPercent / 100, 2))
                             : 0.0;
                         if ($discountType === 'store') {
                             $discountAmount = min($discountAmount, $remainingStoreDiscount);
                             $remainingStoreDiscount = round($remainingStoreDiscount - $discountAmount, 2);
+                        }
+                        if ($discountType === 'manual' && $discountMode === 'amount' && $appliedBase > 0) {
+                            $discountPercent = round($discountAmount / $appliedBase * 100, 2);
                         }
                         $netBase = round($appliedBase - $discountAmount, 2);
                         $lineTax = round($netBase * $vatRate / 100, 2);
@@ -768,8 +813,12 @@ class PosController extends Controller
             $originalBase = round($lineSubtotal / $vatDivider, 2);
             $appliedBase = round($appliedGross / $vatDivider, 2);
             $promoDiscount = round($originalBase - $appliedBase, 2);
+            $discountMode = $item['discount_mode'] ?? 'percent';
+            $discountValue = (float) ($item['discount_value'] ?? $item['discount_percent'] ?? 0);
             $lineDiscount = $promoPrice === null
-                ? round($appliedBase * (float) ($item['discount_percent'] ?? 0) / 100, 2)
+                ? ($discountMode === 'amount'
+                    ? round(min($appliedBase, ($discountValue * $quantity) / $vatDivider), 2)
+                    : round($appliedBase * (float) ($item['discount_percent'] ?? $discountValue) / 100, 2))
                 : 0;
             if (($item['discount_type'] ?? null) === 'store') {
                 $lineDiscount = min($lineDiscount, $remaining);
@@ -778,6 +827,8 @@ class PosController extends Controller
             $netBase = round($appliedBase - $lineDiscount, 2);
             $item['promo_price'] = $promoPrice;
             $item['is_promo'] = $promoPrice !== null;
+            $item['discount_mode'] = $discountMode;
+            $item['discount_value'] = $discountValue;
             $item['promo_discount'] = $promoDiscount;
             $item['senior_pwd_eligible'] = (bool) ($item['senior_pwd_eligible'] ?? false);
             $item['discount_amount'] = round($promoDiscount + $lineDiscount, 2);
@@ -828,7 +879,7 @@ class PosController extends Controller
     {
         $type = $line['discount_type'] ?? null;
         $percent = (float) ($line['discount_percent'] ?? 0);
-        if ($type === null || $percent === 0.0) {
+        if ($type === null || $type === 'manual' || $percent === 0.0) {
             return;
         }
 

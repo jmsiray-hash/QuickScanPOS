@@ -32,7 +32,10 @@
             <p class="shop-eyebrow">READY FOR CHECKOUT</p>
             <h2 id="cashier-qr-title">Show this QR to the cashier</h2>
             <p class="qr-modal-copy">Your cart is locked so the cashier checks out the same items and quantities.</p>
-            <div id="cashier-cart-qr" aria-label="Cashier checkout QR code"></div>
+            <p class="qr-scan-hint">Keep the full white border visible while the cashier scans.</p>
+            <div class="cashier-qr-stage">
+                <div id="cashier-cart-qr" aria-label="Cashier checkout QR code"></div>
+            </div>
             <p class="qr-cart-token">Cart <strong id="cashier-cart-token"></strong></p>
             <p id="cashier-qr-status" class="qr-modal-copy">Keep this screen open. It will update when the cashier scans your QR.</p>
         </dialog>
@@ -343,7 +346,7 @@
                 document.getElementById('cashier-cart-token').textContent = token;
                 const qr = document.getElementById('cashier-cart-qr');
                 if (!qr.childElementCount) {
-                    if (window.QRCode) new QRCode(qr, { text: cartUrl, width: 240, height: 240 });
+                    if (window.QRCode) new QRCode(qr, { text: cartUrl, width: 260, height: 260 });
                     else qrStatus.textContent = 'QR library could not load. Give the cashier this cart code: ' + token;
                 }
                 if (!qrDialog.open) qrDialog.showModal();
@@ -398,13 +401,15 @@
         .cart-summary { display:flex; flex-wrap:wrap; gap:28px; font-size:1.15rem; }
         .shop-quantity { width:84px; border:1px solid #94a3b8; border-radius:5px; font:inherit; padding:8px; }
         #code-scanner-focus { display:none !important; }
-        .cashier-qr-dialog { border:0; border-radius:24px; box-shadow:0 24px 70px rgba(7,25,33,.3); color:#17212b; max-width:430px; padding:26px; text-align:center; width:calc(100% - 32px); }
+        .cashier-qr-dialog { background:#e9eeed; border:1px solid #c4cfcd; border-radius:24px; box-shadow:0 24px 70px rgba(7,25,33,.3); color:#17212b; max-width:430px; padding:26px; text-align:center; width:calc(100% - 32px); }
         .cashier-qr-dialog::backdrop { backdrop-filter:blur(7px); background:rgba(8,24,32,.82); }
         .cashier-qr-dialog h2 { font-size:1.55rem; margin:4px 0 8px; }
-        .qr-modal-copy { color:#64748b; font-size:.9rem; margin:8px 0; }
-        #cashier-cart-qr { align-items:center; background:#fff; border:1px solid #dce8e5; border-radius:18px; display:flex; justify-content:center; margin:18px auto; max-width:100%; min-height:260px; overflow:hidden; padding:10px; }
-        #cashier-cart-qr img,#cashier-cart-qr canvas { height:auto; max-width:100%; }
-        .qr-cart-token { color:#64748b; font-size:.78rem; overflow-wrap:anywhere; }
+        .qr-modal-copy { color:#4c5c60; font-size:.9rem; margin:8px 0; }
+        .qr-scan-hint { color:#34484b; font-size:.82rem; font-weight:700; margin:12px 0 0; }
+        .cashier-qr-stage { background:#b9c4c2; border:1px solid #9daaa8; border-radius:20px; display:flex; justify-content:center; margin:12px auto; max-width:100%; padding:8px; width:max-content; }
+        #cashier-cart-qr { align-items:center; background:#fff; border:1px solid #fff; border-radius:12px; display:flex; justify-content:center; max-width:100%; overflow:hidden; padding:24px; width:max-content; }
+        #cashier-cart-qr img,#cashier-cart-qr canvas { background:#fff; display:block; height:auto; image-rendering:pixelated; max-width:100%; }
+        .qr-cart-token { color:#435357; font-size:.78rem; overflow-wrap:anywhere; }
         .processing-panel,.paid-panel { background:#fff; border:1px solid #dce8e5; border-radius:20px; margin:auto; max-width:640px; padding:clamp(20px,5vw,36px); text-align:center; }
         .processing-panel h2,.paid-panel h2 { font-size:clamp(1.6rem,6vw,2.25rem); margin:4px 0 8px; }
         .processing-panel>p:last-child { color:#64748b; margin:0; }
@@ -458,9 +463,10 @@
             .cart-summary { background:#f0fdfa; border-radius:10px; display:grid; font-size:.9rem; gap:0 8px; grid-template-columns:1fr 1fr; margin:9px 0; padding:6px 10px; }
             .cart-summary p { margin:6px 0; }
             #finish-shopping { min-height:44px; width:100%; }
-            .cashier-qr-dialog { border-radius:0; height:100dvh; max-height:100dvh; max-width:none; padding:22px 18px; width:100%; }
+            .cashier-qr-dialog { border-radius:0; height:100dvh; max-height:100dvh; max-width:none; padding:22px 16px; width:100%; }
             .cashier-qr-dialog h2 { font-size:1.45rem; }
-            #cashier-cart-qr { margin:14px auto; min-height:220px; width:min(80vw,280px); }
+            .cashier-qr-stage { margin:12px auto; width:100%; }
+            #cashier-cart-qr { padding:24px; width:auto; }
             .processing-panel,.paid-panel { border:0; border-radius:14px; box-shadow:none; padding:22px 14px; }
             .mobile-receipt { border-radius:12px; margin:14px 0; padding:12px; }
             .shop-cart .button { min-height:42px; }
