@@ -328,7 +328,14 @@ class ScanAndGoTest extends TestCase
             ->assertSee('Camera access requires HTTPS')
             ->assertSee('X-CSRF-TOKEN')
             ->assertSee("new Set(['shopping', 'ready_for_checkout', 'verified_ready'])", false)
-            ->assertSee("listen('.pos.sync', refreshCartStatus)", false);
+            ->assertSee("listen('.pos.sync', refreshCartStatus)", false)
+            ->assertSee("\${editable ? '' : 'disabled'}", false)
+            ->assertSee('Your cart is locked so the cashier checks out the same items and quantities.')
+            ->assertSee('id="cashier-qr-dialog"', false)
+            ->assertSee('Processing Transaction')
+            ->assertSee('checkout-success-mark', false)
+            ->assertSee('Save Receipt to This Device')
+            ->assertSee('#code-scanner-focus { display:none !important; }', false);
 
         $this->postJson(route('shop.cart.scan', $cart->token), ['code' => ' can-printed-77 '])
             ->assertOk()
@@ -364,6 +371,18 @@ class ScanAndGoTest extends TestCase
 
         $this->assertSame('ready_for_checkout', $cart->fresh()->status);
         $this->assertNotNull($cart->fresh()->verification_code);
+        $this->getJson(route('shop.cart.status', $cart->token))
+            ->assertOk()
+            ->assertJsonPath('cart.items.0.qty', 1)
+            ->assertJsonPath('cart.total_pieces', 1);
+        $this->putJson(route('shop.cart.item.update', [$cart->token, $cart->items()->firstOrFail()->id]), ['qty' => 2])
+            ->assertConflict();
+        $this->postJson(route('shop.cart.scan', $cart->token), ['code' => 'CAN-PRINTED-77'])
+            ->assertConflict();
+        $this->getJson(route('shop.cart.status', $cart->token))
+            ->assertOk()
+            ->assertJsonPath('cart.items.0.qty', 1)
+            ->assertJsonPath('cart.total_pieces', 1);
 
         $this->getJson(route('pos.import-cart', $cart->token))
             ->assertOk()
@@ -417,7 +436,8 @@ class ScanAndGoTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('receipt.store_name', 'Green Basket Market')
             ->assertJsonPath('receipt.store_address', "12 Market Road\nQuezon City")
-            ->assertJsonPath('customer_cart_url', route('shop.cart', $cart->token));
+            ->assertJsonPath('customer_cart_url', route('shop.cart', $cart->token))
+            ->assertJsonPath('receipt_printed_url', route('pos.customer-cart.receipt-printed', $cart));
 
         $sale = \App\Models\Sale::findOrFail($checkout->json('sale_id'));
         $this->assertSame($sale->id, $cart->fresh()->sale_id);
@@ -432,15 +452,24 @@ class ScanAndGoTest extends TestCase
             ->assertJsonPath('cart.receipt.items.0.name', 'Test PHONE-RECEIPT-1')
             ->assertJsonPath('cart.receipt.total', 25);
 
+        $this->postJson(route('pos.customer-cart.receipt-printed', $cart))
+            ->assertOk()
+            ->assertJsonPath('message', 'The customer receipt print status was saved.');
+        $this->getJson(route('shop.cart.status', $cart->token))
+            ->assertOk()
+            ->assertJsonPath('cart.receipt_printed_at', $cart->fresh()->receipt_printed_at->toIso8601String());
+
         $this->get(route('shop.cart', $cart->token))
             ->assertOk()
-            ->assertSee('PAID — Your checkout is complete.')
+            ->assertSee('PAYMENT CONFIRMED')
+            ->assertSee('Transaction Complete')
             ->assertSee('PAID RECEIPT #${receipt.id}', false)
             ->assertSee('Rate our service')
             ->assertSee('mobile-receipt', false)
             ->assertSee('renderReceipt(cart.receipt)', false)
             ->assertSee('Customer: ${escapeHtml(receipt.customer_name || cart.customer_name || \'Walk-in customer\')}', false)
-            ->assertSee('Change: \' + money(receipt.change_due)', false);
+            ->assertSee('Change: \' + money(receipt.change_due)', false)
+            ->assertSee('Save Receipt to This Device');
         $this->get(route('sales.show', $sale))
             ->assertOk()
             ->assertSee('Green Basket Market')
@@ -473,7 +502,7 @@ class ScanAndGoTest extends TestCase
 
     public function test_ratings_page_lists_submitted_customer_ratings(): void
     {
-        CustomerCart::create([
+        $cart = CustomerCart::create([
             'token' => 'CART-RATING-LIST1',
             'customer_name' => 'Rating Shopper',
             'status' => 'paid',
@@ -482,6 +511,16 @@ class ScanAndGoTest extends TestCase
             'service_feedback' => 'Quick checkout',
             'rated_at' => now(),
         ]);
+
+        $this->get(route('customer-activity.show', $cart))
+            ->assertOk()
+            ->assertSee('Customer feedback')
+            ->assertSee('Service rating:</strong> 4/5', false)
+            ->assertSee('Comment:</strong><br>Quick checkout', false);
+        $this->getJson(route('customer-activity.status', $cart))
+            ->assertOk()
+            ->assertJsonPath('cart.service_rating', 4)
+            ->assertJsonPath('cart.service_feedback', 'Quick checkout');
 
         $this->get(route('ratings.index'))
             ->assertOk()
@@ -814,6 +853,11 @@ class ScanAndGoTest extends TestCase
             ->assertJsonPath('cart.discount', 0)
             ->assertJsonPath('cart.tax', 0)
             ->assertJsonPath('cart.total', 11);
+
+        $this->assertNotNull($cart->fresh()->cashier_scanned_at);
+        $this->getJson(route('shop.cart.status', $cart->token))
+            ->assertOk()
+            ->assertJsonPath('cart.cashier_scanned_at', $cart->fresh()->cashier_scanned_at->toIso8601String());
     }
 
     public function test_customer_cart_checkout_can_proceed_without_mobile_item_verification(): void

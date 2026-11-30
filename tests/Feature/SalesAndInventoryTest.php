@@ -372,13 +372,15 @@ class SalesAndInventoryTest extends TestCase
             ->assertSee('customer-qr-reader', false)
             ->assertSee('formatsToSupport: formats')
             ->assertSee('Dashboard Shopper')
-            ->assertSee('CART-REPORT-0001');
+            ->assertSee('CART-REPORT-0001')
+            ->assertSee('scan-report-customer-link', false);
 
         $this->getJson(route('cashier-dashboard.scan-report'))
             ->assertOk()
             ->assertJsonPath('today_count', 1)
             ->assertJsonPath('scans.0.customer', 'Dashboard Shopper')
-            ->assertJsonPath('scans.0.item_count', 2);
+            ->assertJsonPath('scans.0.item_count', 2)
+            ->assertJsonPath('scans.0.activity_url', route('customer-activity.show', $cart));
     }
 
     public function test_cashier_dashboard_sales_report_is_date_filtered_and_scoped_to_the_signed_in_cashier(): void

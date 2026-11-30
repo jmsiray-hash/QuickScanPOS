@@ -237,6 +237,8 @@ class ShopController extends Controller
                 'verification_code' => $this->newVerificationCode(),
                 'is_verified' => false,
                 'verified_at' => null,
+                'cashier_scanned_at' => null,
+                'receipt_printed_at' => null,
                 'status' => 'ready_for_checkout',
             ]);
         });

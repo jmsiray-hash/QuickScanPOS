@@ -21,6 +21,8 @@ class CustomerCart extends Model
         'service_rating',
         'service_feedback',
         'rated_at',
+        'cashier_scanned_at',
+        'receipt_printed_at',
         'sale_id',
     ];
 
@@ -32,6 +34,8 @@ class CustomerCart extends Model
             'expires_at' => 'datetime',
             'service_rating' => 'integer',
             'rated_at' => 'datetime',
+            'cashier_scanned_at' => 'datetime',
+            'receipt_printed_at' => 'datetime',
         ];
     }
 

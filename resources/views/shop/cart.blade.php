@@ -4,37 +4,52 @@
 
 @section('content')
     <section class="shop-cart">
-        <div class="page-actions">
-            <div>
-                <h2>Scan &amp; Go Cart</h2>
-                <p>Welcome, <strong>{{ $cart->customer_name }}</strong></p>
+        <div id="customer-cart-content" class="customer-cart-content">
+            <div class="page-actions">
+                <div>
+                    <p class="shop-eyebrow">QUICKSCANPOS · SCAN &amp; GO</p>
+                    <h2>My cart</h2>
+                    <p>Welcome, <strong>{{ $cart->customer_name }}</strong></p>
+                </div>
+                <span class="cart-token">{{ $cart->token }}</span>
             </div>
-            <span class="cart-token">{{ $cart->token }}</span>
-        </div>
 
-        <div id="shop-message" class="alert" role="status" hidden></div>
-        @include('components.code-scanner')
+            <div id="shop-message" class="alert" role="status" hidden></div>
+            @include('components.code-scanner')
 
-        <div class="table-wrap">
-            <table>
-                <thead><tr><th>Product / Code</th><th>Price</th><th>Quantity</th><th>Total</th><th></th></tr></thead>
-                <tbody id="shop-cart-items"></tbody>
-            </table>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Product / Code</th><th>Price</th><th>Quantity</th><th>Total</th><th></th></tr></thead>
+                    <tbody id="shop-cart-items"></tbody>
+                </table>
+            </div>
+            <div id="shop-summary" class="cart-summary"></div>
+            <button id="finish-shopping" class="button" type="button" @disabled($cart->status !== 'shopping')>
+                Finish &amp; Generate Cashier QR
+            </button>
         </div>
-        <div id="shop-summary" class="cart-summary"></div>
-        <button id="finish-shopping" class="button" type="button" @disabled($cart->status !== 'shopping')>
-            Finish &amp; Generate Cashier QR
-        </button>
-        <section id="cashier-qr-panel" class="qr-panel" hidden>
-            <h3>Show this QR code to the cashier</h3>
-            <div id="cashier-cart-qr" aria-label="Cashier cart QR code"></div>
-            <p>Cart: <strong id="cashier-cart-token"></strong></p>
-            <p>The same QR works on the cashier POS to load your cart and on the cashier phone to open the item scanner.</p>
-            <p>Keep this page open until checkout is complete.</p>
+        <dialog id="cashier-qr-dialog" class="cashier-qr-dialog" aria-labelledby="cashier-qr-title">
+            <p class="shop-eyebrow">READY FOR CHECKOUT</p>
+            <h2 id="cashier-qr-title">Show this QR to the cashier</h2>
+            <p class="qr-modal-copy">Your cart is locked so the cashier checks out the same items and quantities.</p>
+            <div id="cashier-cart-qr" aria-label="Cashier checkout QR code"></div>
+            <p class="qr-cart-token">Cart <strong id="cashier-cart-token"></strong></p>
+            <p id="cashier-qr-status" class="qr-modal-copy">Keep this screen open. It will update when the cashier scans your QR.</p>
+        </dialog>
+        <section id="processing-panel" class="processing-panel" hidden aria-live="polite">
+            <span class="processing-spinner" aria-hidden="true"></span>
+            <p class="shop-eyebrow">CASHIER CHECKOUT</p>
+            <h2>Processing Transaction</h2>
+            <p>The cashier has scanned your cart. Please wait while your order is completed.</p>
         </section>
-        <section id="paid-panel" class="qr-panel" hidden>
-            <h3>Transaction Complete</h3>
-            <p class="paid-banner">PAID — Your checkout is complete. Thank you for shopping with us.</p>
+        <section id="paid-panel" class="paid-panel" hidden aria-live="polite">
+            <div class="checkout-success-mark" role="img" aria-label="Transaction complete">
+                <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29"></circle><path d="m17 33 10 10 21-23"></path></svg>
+            </div>
+            <p class="shop-eyebrow">PAYMENT CONFIRMED</p>
+            <h2>Transaction Complete</h2>
+            <p class="paid-banner">Thank you for shopping with us.</p>
+            <p id="receipt-printer-status" class="receipt-printer-status" hidden>Receipt printed at the cashier.</p>
             <section id="mobile-receipt" class="mobile-receipt" hidden></section>
             <div id="rating-form-wrap">
                 <p><strong>Rate our service</strong></p>
@@ -64,8 +79,13 @@
             const body = document.getElementById('shop-cart-items');
             const summary = document.getElementById('shop-summary');
             const message = document.getElementById('shop-message');
+            const cartContent = document.getElementById('customer-cart-content');
             const finish = document.getElementById('finish-shopping');
+            const qrDialog = document.getElementById('cashier-qr-dialog');
+            const processingPanel = document.getElementById('processing-panel');
+            const qrStatus = document.getElementById('cashier-qr-status');
             const paidPanel = document.getElementById('paid-panel');
+            const receiptPrinterStatus = document.getElementById('receipt-printer-status');
             const ratingFormWrap = document.getElementById('rating-form-wrap');
             const ratingThanks = document.getElementById('rating-thanks');
             const mobileReceipt = document.getElementById('mobile-receipt');
@@ -74,6 +94,8 @@
             let statusRequestInProgress = false;
             let statusRefreshQueued = false;
             const refreshableStatuses = new Set(['shopping', 'ready_for_checkout', 'verified_ready']);
+            const shouldRefreshCart = () => refreshableStatuses.has(cart.status)
+                || (cart.status === 'paid' && !cart.receipt_printed_at);
 
             const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
@@ -104,7 +126,7 @@
             const schedulePoll = (delay = pollDelay()) => {
                 if (pollTimer) window.clearTimeout(pollTimer);
                 pollTimer = null;
-                if (document.visibilityState !== 'visible' || !refreshableStatuses.has(cart.status)) return;
+                if (document.visibilityState !== 'visible' || !shouldRefreshCart()) return;
                 pollTimer = window.setTimeout(async () => {
                     pollTimer = null;
                     if (statusRequestInProgress) {
@@ -143,8 +165,6 @@
 
             function renderRating() {
                 const paid = cart.status === 'paid';
-                paidPanel.hidden = !paid;
-                finish.hidden = paid;
                 if (!paid) return;
                 renderReceipt(cart.receipt);
                 if (cart.rated_at) {
@@ -175,12 +195,37 @@
                     <p>Customer: ${escapeHtml(receipt.customer_name || cart.customer_name || 'Walk-in customer')}</p>
                     <div class="table-wrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table></div>
                     <p>Subtotal: ${money(receipt.subtotal)}<br>Discount: ${money(receipt.discount)}<br>Tax: ${money(receipt.tax)}<br><strong>Paid total: ${money(receipt.total)}</strong><br>Payment: ${escapeHtml(String(receipt.payment_method || '').toUpperCase())}${receipt.payment_reference ? '<br>Reference: ' + escapeHtml(receipt.payment_reference) : ''}${receipt.cash_received === null ? '' : '<br>Cash received: ' + money(receipt.cash_received) + '<br>Change: ' + money(receipt.change_due)}</p>
-                    <button class="button button-secondary" type="button" id="print-customer-receipt">Print Receipt</button>`;
-                document.getElementById('print-customer-receipt').addEventListener('click', () => window.print());
+                    <button class="button save-customer-receipt" type="button" id="download-customer-receipt">Save Receipt to This Device</button>`;
+                document.getElementById('download-customer-receipt').addEventListener('click', () => downloadReceipt(receipt));
+            }
+
+            function downloadReceipt(receipt) {
+                const rows = receipt.items.map(item => `<tr><td>${escapeHtml(item.name)}</td><td>${Number(item.quantity)}</td><td>${money(item.unit_price)}</td><td>${money(item.line_total)}</td></tr>`).join('');
+                const receiptHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Receipt #${Number(receipt.id)}</title><style>body{color:#17212b;font:16px/1.5 Arial,sans-serif;margin:24px auto;max-width:640px;padding:0 16px}h1,p{text-align:center}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #dce5e3;padding:8px 4px;text-align:left}td:nth-child(n+2),th:nth-child(n+2){text-align:right}.total{font-size:1.2rem;font-weight:700;text-align:right}.paid{color:#087d51;font-weight:700;text-align:center}@media print{body{margin:0}}</style></head><body><h1>${escapeHtml(receipt.store_name || 'QuickScanPos')}</h1><p>${escapeHtml(receipt.store_address || '')}</p><p class="paid">PAID RECEIPT #${Number(receipt.id)}<br>${escapeHtml(receipt.created_at)}</p><p>Customer: ${escapeHtml(receipt.customer_name || cart.customer_name || 'Walk-in customer')}</p><table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table><p>Subtotal: ${money(receipt.subtotal)}<br>Discount: ${money(receipt.discount)}<br>Tax: ${money(receipt.tax)}<br>Payment: ${escapeHtml(String(receipt.payment_method || '').toUpperCase())}${receipt.payment_reference ? '<br>Reference: ' + escapeHtml(receipt.payment_reference) : ''}${receipt.cash_received === null ? '' : '<br>Cash received: ' + money(receipt.cash_received) + '<br>Change: ' + money(receipt.change_due)}</p><p class="total">Paid total: ${money(receipt.total)}</p></body></html>`;
+                const url = URL.createObjectURL(new Blob([receiptHtml], { type: 'text/html;charset=utf-8' }));
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `QuickScanPOS-Receipt-${Number(receipt.id)}.html`;
+                document.body.append(link);
+                link.click();
+                link.remove();
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
             }
 
             function render() {
                 const editable = cart.status === 'shopping';
+                const paid = cart.status === 'paid';
+                const processing = Boolean(cart.cashier_scanned_at) && !paid && cart.status !== 'expired';
+                cartContent.hidden = processing || paid;
+                processingPanel.hidden = !processing;
+                paidPanel.hidden = !paid;
+                receiptPrinterStatus.hidden = !cart.receipt_printed_at;
+                if (!receiptPrinterStatus.hidden) {
+                    receiptPrinterStatus.textContent = 'Receipt sent to the cashier printer.';
+                }
+                if (processing || paid) {
+                    if (qrDialog.open) qrDialog.close();
+                }
                 body.innerHTML = cart.items.length ? cart.items.map(item => `
                     <tr>
                         <td data-label="Product">
@@ -206,7 +251,9 @@
                 });
 
                 finish.disabled = !editable || cart.items.length === 0;
-                if (cart.status === 'ready_for_checkout' || cart.status === 'verified_ready') showQr(cart.token);
+                if (!processing && !paid && ['ready_for_checkout', 'verified_ready'].includes(cart.status)) {
+                    showQr(cart.token);
+                }
                 renderRating();
                 schedulePoll();
             }
@@ -234,12 +281,13 @@
             });
 
             function showQr(token, cartUrl = cart.verification_url || cart.cart_url || token) {
-                document.getElementById('cashier-qr-panel').hidden = false;
                 document.getElementById('cashier-cart-token').textContent = token;
                 const qr = document.getElementById('cashier-cart-qr');
-                qr.replaceChildren();
-                if (window.QRCode) new QRCode(qr, { text: cartUrl, width: 220, height: 220 });
-                else showMessage('QR library could not load. Give the cashier this cart code: ' + token, true);
+                if (!qr.childElementCount) {
+                    if (window.QRCode) new QRCode(qr, { text: cartUrl, width: 240, height: 240 });
+                    else qrStatus.textContent = 'QR library could not load. Give the cashier this cart code: ' + token;
+                }
+                if (!qrDialog.open) qrDialog.showModal();
             }
 
             finish.addEventListener('click', async () => {
@@ -274,45 +322,90 @@
             });
 
             document.querySelector('.scanner-input')?.focus();
+            qrDialog.addEventListener('cancel', event => event.preventDefault());
             render();
         });
     </script>
     <style>
-        .shop-cart { max-width:980px; margin:auto; }
+        .shop-cart { margin:auto; max-width:860px; }
+        .customer-cart-content { background:#fff; border:1px solid #dce8e5; border-radius:16px; box-shadow:0 12px 32px rgba(15,54,47,.07); padding:22px; }
+        .shop-eyebrow { color:#0d8c78; font-size:.7rem; font-weight:800; letter-spacing:.12em; margin:0 0 5px; }
+        .shop-cart .page-actions h2 { margin:0 0 4px; }
         .shop-cart-product { align-items:center; display:flex; gap:12px; min-width:190px; }
         .shop-product-image,.shop-product-image-placeholder { background:#f1f5f9; border:1px solid #dbe5e3; border-radius:6px; flex:none; height:64px; object-fit:cover; width:64px; }
         .shop-product-image-placeholder { align-items:center; color:#64748b; display:flex; font-size:.65rem; justify-content:center; text-align:center; }
         .cart-token { color:#64748b; font-size:.85rem; overflow-wrap:anywhere; }
         .cart-summary { display:flex; flex-wrap:wrap; gap:28px; font-size:1.15rem; }
         .shop-quantity { width:84px; border:1px solid #94a3b8; border-radius:5px; font:inherit; padding:8px; }
-        .qr-panel { margin-top:24px; padding:20px; border:2px solid #0f766e; border-radius:8px; text-align:center; }
-        .paid-banner { background:#dcfce7; border-radius:8px; color:#166534; font-size:1.1rem; font-weight:800; padding:12px; }
+        #code-scanner-focus { display:none !important; }
+        .cashier-qr-dialog { border:0; border-radius:24px; box-shadow:0 24px 70px rgba(7,25,33,.3); color:#17212b; max-width:430px; padding:26px; text-align:center; width:calc(100% - 32px); }
+        .cashier-qr-dialog::backdrop { backdrop-filter:blur(7px); background:rgba(8,24,32,.82); }
+        .cashier-qr-dialog h2 { font-size:1.55rem; margin:4px 0 8px; }
+        .qr-modal-copy { color:#64748b; font-size:.9rem; margin:8px 0; }
+        #cashier-cart-qr { align-items:center; background:#fff; border:1px solid #dce8e5; border-radius:18px; display:flex; justify-content:center; margin:18px auto; max-width:100%; min-height:260px; overflow:hidden; padding:10px; }
+        #cashier-cart-qr img,#cashier-cart-qr canvas { height:auto; max-width:100%; }
+        .qr-cart-token { color:#64748b; font-size:.78rem; overflow-wrap:anywhere; }
+        .processing-panel,.paid-panel { background:#fff; border:1px solid #dce8e5; border-radius:20px; margin:auto; max-width:640px; padding:clamp(20px,5vw,36px); text-align:center; }
+        .processing-panel h2,.paid-panel h2 { font-size:clamp(1.6rem,6vw,2.25rem); margin:4px 0 8px; }
+        .processing-panel>p:last-child { color:#64748b; margin:0; }
+        .processing-spinner { animation:shop-spin .9s linear infinite; border:4px solid #dce8e5; border-radius:50%; border-top-color:#0d9b80; display:block; height:52px; margin:0 auto 18px; width:52px; }
+        .checkout-success-mark { animation:shop-check-pop .6s cubic-bezier(.2,1.8,.4,1) both; height:clamp(86px,22vw,126px); margin:0 auto 12px; width:clamp(86px,22vw,126px); }
+        .checkout-success-mark svg { height:100%; overflow:visible; width:100%; }
+        .checkout-success-mark circle { fill:#e8fff3; stroke:#18a765; stroke-width:4; }
+        .checkout-success-mark path { fill:none; stroke:#129653; stroke-dasharray:48; stroke-dashoffset:48; stroke-linecap:round; stroke-linejoin:round; stroke-width:6; animation:shop-check-draw .55s .25s ease-out forwards; }
+        .paid-banner { color:#45705c; margin:0 auto 14px; }
+        .receipt-printer-status { background:#e8fff3; border-radius:9px; color:#116b42; font-size:.85rem; font-weight:700; margin:12px auto; padding:10px; }
         .mobile-receipt { background:#fff; border:1px solid #99f6e4; border-radius:8px; margin:18px auto; max-width:620px; padding:16px; text-align:left; }
         .mobile-receipt h4,.mobile-receipt>p:first-of-type { margin:0; text-align:center; white-space:pre-line; }
-        #cashier-cart-qr { display:flex; justify-content:center; margin:16px; }
+        .save-customer-receipt { display:block; margin:16px auto 0; max-width:360px; width:100%; }
         .rating-stars { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; margin:12px 0; }
         .rating-star { background:#f0fdfa; border:1px solid #99f6e4; border-radius:6px; cursor:pointer; padding:8px 12px; }
         .rating-star input { margin-right:4px; }
         #service-feedback { border:1px solid #94a3b8; border-radius:6px; font:inherit; margin:8px 0 12px; padding:10px; width:100%; }
         #rating-thanks { color:#0f766e; font-weight:700; }
+        @keyframes shop-spin { to { transform:rotate(360deg); } }
+        @keyframes shop-check-pop { from { opacity:0; transform:scale(.55); } to { opacity:1; transform:scale(1); } }
+        @keyframes shop-check-draw { to { stroke-dashoffset:0; } }
         @media(max-width:640px) {
-            main { padding:16px; }
+            main { padding:10px; }
             .shop-cart { max-width:480px; }
-            .shop-cart .page-actions { align-items:flex-start; flex-direction:column; gap:4px; }
+            .customer-cart-content { border-radius:14px; padding:12px; }
+            .shop-cart .page-actions { align-items:flex-start; flex-direction:row; gap:8px; }
+            .shop-cart .page-actions>div { min-width:0; }
+            .shop-cart .page-actions h2 { font-size:1.25rem; }
+            .shop-cart .page-actions p { font-size:.82rem; margin:3px 0; }
+            .cart-token { font-size:.65rem; max-width:104px; text-align:right; }
+            .shop-cart .code-scanner { gap:7px; margin:10px 0; }
+            .shop-cart .scanner-controls { display:grid; gap:7px; grid-template-columns:minmax(0,1fr) auto; }
+            .shop-cart .scanner-controls input { grid-column:1/-1; min-height:42px; min-width:0; padding:9px 10px; }
+            .shop-cart .scanner-controls .scanner-add { min-height:42px; }
+            .shop-cart .scanner-modes { display:grid; gap:7px; grid-template-columns:1fr 1fr; }
+            .shop-cart .scanner-modes .button { font-size:.76rem; min-height:42px; padding:8px; }
+            .shop-cart .scanner-message { font-size:.78rem; min-height:1.2em; }
             .shop-cart table { min-width:0; width:100%; }
             .shop-cart thead { display:none; }
-            .shop-cart tbody tr { background:#fff; border:1px solid #dbe5e3; border-radius:10px; display:grid; gap:0 12px; grid-template-columns:repeat(2,minmax(0,1fr)); margin:12px 0; overflow:hidden; padding:8px; }
-            .shop-cart tbody td { border:0; display:block; min-width:0; overflow-wrap:anywhere; padding:8px; text-align:left; }
-            .shop-cart tbody td::before { color:#64748b; content:attr(data-label); display:block; font-size:.72rem; font-weight:700; margin-bottom:3px; text-transform:uppercase; }
+            .shop-cart tbody tr { background:#fff; border:1px solid #e0e9e7; border-radius:10px; display:grid; gap:0 8px; grid-template-columns:repeat(2,minmax(0,1fr)); margin:8px 0; overflow:hidden; padding:6px; }
+            .shop-cart tbody td { border:0; display:block; min-width:0; overflow-wrap:anywhere; padding:6px; text-align:left; }
+            .shop-cart tbody td::before { color:#64748b; content:attr(data-label); display:block; font-size:.62rem; font-weight:700; margin-bottom:2px; text-transform:uppercase; }
             .shop-cart tbody td:first-child,.shop-cart tbody td:last-child { grid-column:1 / -1; }
-            .shop-cart-product { min-width:0; }
+            .shop-cart-product { gap:8px; min-width:0; }
+            .shop-product-image,.shop-product-image-placeholder { height:46px; width:46px; }
             .shop-cart tbody td:last-child .button { width:100%; }
-            .shop-quantity { max-width:100%; width:100%; }
-            .cart-summary { background:#f0fdfa; border-radius:10px; display:grid; font-size:1rem; gap:0 16px; grid-template-columns:1fr 1fr; margin:14px 0; padding:8px 14px; }
-            .cart-summary p { margin:8px 0; }
-            .shop-cart .button { min-height:46px; }
-            .qr-panel { padding:14px; }
+            .shop-quantity { max-width:100%; padding:6px; width:100%; }
+            .cart-summary { background:#f0fdfa; border-radius:10px; display:grid; font-size:.9rem; gap:0 8px; grid-template-columns:1fr 1fr; margin:9px 0; padding:6px 10px; }
+            .cart-summary p { margin:6px 0; }
+            #finish-shopping { min-height:44px; width:100%; }
+            .cashier-qr-dialog { border-radius:0; height:100dvh; max-height:100dvh; max-width:none; padding:22px 18px; width:100%; }
+            .cashier-qr-dialog h2 { font-size:1.45rem; }
+            #cashier-cart-qr { margin:14px auto; min-height:220px; width:min(80vw,280px); }
+            .processing-panel,.paid-panel { border:0; border-radius:14px; box-shadow:none; padding:22px 14px; }
+            .mobile-receipt { border-radius:12px; margin:14px 0; padding:12px; }
+            .shop-cart .button { min-height:42px; }
         }
-        @media print { .site-header,.site-shell>footer,.shop-cart> :not(#paid-panel),#rating-form-wrap { display:none !important; } .site-shell { max-width:none; padding:0; } main { border:0; padding:0; } }
+        @media(prefers-reduced-motion:reduce) {
+            .processing-spinner,.checkout-success-mark,.checkout-success-mark path { animation:none; }
+            .checkout-success-mark path { stroke-dashoffset:0; }
+        }
+        @media print { .site-header,.site-shell>footer,.shop-cart> :not(#paid-panel),#rating-form-wrap,#download-customer-receipt { display:none !important; } .site-shell { max-width:none; padding:0; } main { border:0; padding:0; } }
     </style>
 @endsection

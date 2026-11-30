@@ -71,6 +71,7 @@ Route::middleware('auth')->group(function(){
  Route::get('/pos/store-qr',[PosController::class,'storeQr'])->name('pos.store-qr');
  Route::get('/pos/import-cart/{token}',[PosController::class,'importCart'])->name('pos.import-cart');
  Route::post('/pos/verification',[PosController::class,'generateVerification'])->name('pos.verification.create');
+ Route::post('/pos/customer-carts/{customerCart}/receipt-printed',[PosController::class,'markCustomerReceiptPrinted'])->name('pos.customer-cart.receipt-printed');
  Route::get('/pos/verify-status/{code}',[PosVerificationController::class,'status'])->name('pos.verify-status');
  Route::get('/pos',[PosController::class,'index'])->name('pos.index');
  Route::get('/pos/cart',[PosController::class,'cartContents'])->name('pos.cart.contents');

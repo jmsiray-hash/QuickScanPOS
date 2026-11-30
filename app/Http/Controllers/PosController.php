@@ -89,6 +89,7 @@ class PosController extends Controller
             'item_count' => $cart->items->sum('qty'),
             'scanned_at' => now(),
         ]);
+        $cart->update(['cashier_scanned_at' => now()]);
 
         session()->forget('pos_customer_id');
         session([
@@ -374,6 +375,26 @@ class PosController extends Controller
         }
     }
 
+    public function markCustomerReceiptPrinted(Request $request, CustomerCart $customerCart): JsonResponse
+    {
+        $customerCart->loadMissing('sale');
+        abort_unless(
+            $customerCart->status === 'paid'
+            && $customerCart->sale?->status === 'completed'
+            && (int) $customerCart->sale->user_id === (int) $request->user()->id,
+            404,
+        );
+
+        if ($customerCart->receipt_printed_at === null) {
+            $customerCart->update(['receipt_printed_at' => now()]);
+        }
+
+        return response()->json([
+            'message' => 'The customer receipt print status was saved.',
+            'receipt_printed_at' => $customerCart->fresh()->receipt_printed_at?->toIso8601String(),
+        ]);
+    }
+
     private function processCheckout(Request $request): JsonResponse
     {
         $cart = session('pos_cart', []);
@@ -605,6 +626,9 @@ class PosController extends Controller
             'receipt_url' => route('sales.show', $sale),
             'customer_cart_url' => $linkedCustomerCart !== null
                 ? route('shop.cart', $linkedCustomerCart->token)
+                : null,
+            'receipt_printed_url' => $linkedCustomerCart !== null
+                ? route('pos.customer-cart.receipt-printed', $linkedCustomerCart)
                 : null,
             'receipt' => [
                 'id' => $sale->id,

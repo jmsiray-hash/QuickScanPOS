@@ -580,7 +580,9 @@
                     <article class="scan-report-row">
                         <div class="scan-report-avatar" aria-hidden="true">${escapeHtml((scan.customer || '?').trim().charAt(0).toUpperCase())}</div>
                         <div class="scan-report-customer">
-                            <strong>${escapeHtml(scan.customer)}</strong>
+                            ${scan.activity_url
+                                ? `<a class="scan-report-customer-link" href="${escapeHtml(scan.activity_url)}" aria-label="View ${escapeHtml(scan.customer)} customer activity"><strong>${escapeHtml(scan.customer)}</strong></a>`
+                                : `<strong>${escapeHtml(scan.customer)}</strong>`}
                             <span>${escapeHtml(scan.token)} · ${Number(scan.item_count)} ${Number(scan.item_count) === 1 ? 'item' : 'items'}</span>
                         </div>
                         <div class="scan-report-meta">
@@ -1581,6 +1583,14 @@
                         }
                     }
                     setPrinterStatus('Receipt sent to ' + (printerDevice.name || 'Bluetooth printer') + '.');
+                    if (completedSale?.receipt_printed_url) {
+                        try {
+                            await request(completedSale.receipt_printed_url, 'POST');
+                            setPrinterStatus('Receipt sent to ' + (printerDevice.name || 'Bluetooth printer') + '. Customer phone updated.');
+                        } catch (error) {
+                            setPrinterStatus('Receipt sent to the printer, but customer phone status could not be updated: ' + error.message, true);
+                        }
+                    }
                 } catch (error) {
                     if (!printerDevice?.gatt?.connected) setPrinterConnection('No printer connected');
                     setPrinterStatus(error.message || 'Could not connect to or print on the Bluetooth printer.', true);
@@ -2091,6 +2101,8 @@
         .scan-report-row:hover { background:rgba(38,67,78,.28); }
         .scan-report-avatar { align-items:center; background:linear-gradient(145deg,#175b55,#173a46); border:1px solid #2d746c; border-radius:50%; color:#bff9e7; display:flex; font-size:.78rem; font-weight:800; height:31px; justify-content:center; width:31px; }
         .scan-report-customer { display:grid; min-width:0; }
+        .scan-report-customer-link { min-width:0; text-decoration:none; }
+        .scan-report-customer-link:hover strong,.scan-report-customer-link:focus-visible strong { color:#65e8c1; text-decoration:underline; }
         .scan-report-customer strong { color:#e7f0f4; font-size:.72rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         .scan-report-customer span,.scan-report-meta time { color:#8397a5; font-size:.6rem; }
         .scan-report-meta { align-items:flex-end; display:flex; flex-direction:column; gap:3px; }

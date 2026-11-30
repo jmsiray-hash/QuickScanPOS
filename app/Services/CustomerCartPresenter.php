@@ -57,6 +57,8 @@ class CustomerCartPresenter
             'service_rating' => $cart->service_rating,
             'service_feedback' => $cart->service_feedback,
             'rated_at' => $cart->rated_at?->toIso8601String(),
+            'cashier_scanned_at' => $cart->cashier_scanned_at?->toIso8601String(),
+            'receipt_printed_at' => $cart->receipt_printed_at?->toIso8601String(),
             'items' => $items,
             'total_pieces' => (int) $items->sum('qty'),
             'grand_total' => round((float) $items->sum('line_total'), 2),
