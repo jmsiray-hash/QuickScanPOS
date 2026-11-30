@@ -59,8 +59,12 @@ class ScanAndGoTest extends TestCase
     {
         $this->get(route('shop.entry'))
             ->assertOk()
-            ->assertSee('Start Shopping')
-            ->assertSee('Your store visit is registered');
+            ->assertSee('Continue as Guest')
+            ->assertSee('Guest name')
+            ->assertSee('Create Account')
+            ->assertSee('Continue as Default Shopper')
+            ->assertSee('Want purchase history on your account?')
+            ->assertDontSee('Primary navigation');
         $this->get(route('pos.store-qr'))
             ->assertOk()
             ->assertSee('Scan & Go Store Entry')
@@ -71,9 +75,9 @@ class ScanAndGoTest extends TestCase
         $this->get(route('cashier-dashboard'))
             ->assertOk()
             ->assertSee('register-code')
-            ->assertSee('Scan barcode / QR')
+            ->assertSee('Scan barcode or QR')
             ->assertSee('Scan a barcode or QR')
-            ->assertSee('Connect phone')
+            ->assertSee('Connect cashier phone')
             ->assertSee('Camera access requires HTTPS')
             ->assertSee('fps: 15')
             ->assertSee('viewfinderWidth * 0.9');
@@ -751,7 +755,7 @@ class ScanAndGoTest extends TestCase
         $this->app['auth']->guard('customer')->logout();
         $this->get(route('shop.entry'))
             ->assertOk()
-            ->assertSee('Your store visit is registered');
+            ->assertSee('Welcome to the store');
 
         $visit = CustomerCart::query()->where('customer_name', 'Guest Shopper')->latest()->firstOrFail();
         $this->assertSame('shopping', $visit->status);
@@ -1055,7 +1059,7 @@ class ScanAndGoTest extends TestCase
         $this->get(route('shop.entry'))
             ->assertOk()
             ->assertSee('Sign In')
-            ->assertSee('Create an account');
+            ->assertSee('Create Account');
 
         $this->post(route('shop.register.store'), [
             'full_name' => 'Registered Shopper',
@@ -1089,7 +1093,8 @@ class ScanAndGoTest extends TestCase
         $this->get(route('shop.entry'))
             ->assertOk()
             ->assertSee('Continue as Guest')
-            ->assertSee('Start Shopping as Guest')
+            ->assertSee('Guest name')
+            ->assertSee('Create Account')
             ->assertSee('Sign In');
 
         $this->post(route('shop.start'), [

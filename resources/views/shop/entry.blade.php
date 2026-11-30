@@ -4,97 +4,106 @@
 
 @section('content')
     <section class="shop-panel">
-        <h2>Scan &amp; Go</h2>
-        @if ($activeCart)
-            <section class="resume-cart" aria-label="Resume cart">
-                <h3>{{ $activeCart->items->isEmpty() ? 'Your store visit is registered' : 'Welcome back' }}</h3>
-                <p>{{ $activeCart->items->isEmpty() ? 'Your cart is ready. Start scanning products, or enter a name below before continuing.' : 'You have an unfinished cart on this device. Continue where you left off, or start a new cart.' }}</p>
-                <div class="resume-summary">
-                    <p><strong>Cart:</strong> {{ $activeCart->token }}</p>
-                    <p><strong>Name:</strong> {{ $activeCart->customer_name }}</p>
-                    <p><strong>Status:</strong> {{ ucwords(str_replace('_', ' ', $activeCart->status)) }}</p>
-                    <p><strong>Items:</strong> {{ $activeCartData['total_pieces'] ?? 0 }}</p>
-                    <p><strong>Total:</strong> ₱{{ number_format((float) ($activeCartData['grand_total'] ?? 0), 2) }}</p>
-                </div>
-                @if (!empty($activeCartData['items']))
-                    <div class="resume-items">
-                        <p><strong>What you ordered:</strong></p>
-                        <ul>
-                            @foreach ($activeCartData['items'] as $item)
-                                <li>{{ $item['name'] }} × {{ $item['qty'] }} — ₱{{ number_format((float) $item['line_total'], 2) }}</li>
-                            @endforeach
-                        </ul>
-                    </div>
-                @endif
-                <div class="row-actions">
-                    <form action="{{ route('shop.start') }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="resume" value="1">
-                        <button class="button" type="submit">{{ $activeCart->items->isEmpty() ? 'Start Shopping' : 'Continue My Cart' }}</button>
-                    </form>
-                </div>
-            </section>
-            <hr>
+        <header class="shop-entry-heading">
+            <span class="shop-entry-eyebrow">QUICKSCANPOS · SCAN &amp; GO</span>
+            <h1>Welcome to the store</h1>
+            <p>Continue as a guest, or sign in to keep your purchase history.</p>
+        </header>
+
+        @if ($activeCart && $activeCart->items->isNotEmpty())
+            <div class="resume-cart">
+                <p>You have a cart in progress.</p>
+                <form action="{{ route('shop.start') }}" method="POST">
+                    @csrf
+                    <input type="hidden" name="resume" value="1">
+                    <button class="button button-secondary" type="submit">Continue Current Cart</button>
+                </form>
+            </div>
         @endif
 
         @if ($customer)
-            <p>Signed in as <strong>{{ $customer->full_name }}</strong>. Continue with your account to save purchase history, or shop as a guest.</p>
-            <div class="row-actions">
-                <form action="{{ route('shop.start') }}" method="POST">
-                    @csrf
-                    @if ($activeCart)
-                        <input type="hidden" name="new_cart" value="1">
-                    @endif
-                    <button class="button" type="submit">{{ $activeCart ? 'Start a New Account Cart' : 'Start Shopping with My Account' }}</button>
-                </form>
-                <form action="{{ route('shop.logout') }}" method="POST">
-                    @csrf
-                    <button class="button button-secondary" type="submit">Sign Out</button>
-                </form>
-            </div>
-            <hr>
+            <form class="account-continue" action="{{ route('shop.start') }}" method="POST">
+                @csrf
+                @if ($activeCart && $activeCart->items->isNotEmpty())
+                    <input type="hidden" name="new_cart" value="1">
+                @endif
+                <button class="button" type="submit">Continue as {{ $customer->full_name }}</button>
+            </form>
         @endif
-        <h3>{{ $activeCart && !$activeCart->items->isEmpty() ? 'Start a New Guest Cart' : 'Continue as Guest' }}</h3>
-        <p>No account or login is required to scan items and shop.</p>
-        <form class="form-grid" action="{{ route('shop.start') }}" method="POST">
+
+        <form class="guest-form" action="{{ route('shop.start') }}" method="POST">
             @csrf
             <input type="hidden" name="guest" value="1">
-            @if ($activeCart)
+            @if ($activeCart && $activeCart->items->isNotEmpty())
                 <input type="hidden" name="new_cart" value="1">
             @endif
             <div class="field">
-                <label for="customer_name">Name for this checkout (optional)</label>
-                <input id="customer_name" name="customer_name" maxlength="100" autocomplete="name" value="{{ old('customer_name') }}" placeholder="Guest Shopper">
+                <label for="customer_name">Guest name <span>(optional)</span></label>
+                <input id="customer_name" name="customer_name" maxlength="100" autocomplete="name" value="{{ old('customer_name') }}" placeholder="Enter your name">
                 @error('customer_name')<p class="error">{{ $message }}</p>@enderror
             </div>
-            <button class="button" type="submit">{{ $activeCart && !$activeCart->items->isEmpty() ? 'Start New Guest Cart' : 'Start Shopping as Guest' }}</button>
+            <button class="button" type="submit">{{ $activeCart && $activeCart->items->isNotEmpty() ? 'Start New Guest Cart' : 'Continue as Guest' }}</button>
         </form>
-        @unless ($customer)
-            <hr>
-            <p>Want to save your purchase history? Sign in or create an account.</p>
-            <form class="form-grid" action="{{ route('shop.login') }}" method="POST">
-                @csrf
-                <div class="field">
-                    <label for="email">Email</label>
-                    <input id="email" name="email" type="email" value="{{ old('email') }}" maxlength="100" required autocomplete="email" autofocus>
-                    @error('email')<p class="error">{{ $message }}</p>@enderror
-                </div>
-                <div class="field">
-                    <label for="password">Password</label>
-                    <input id="password" name="password" type="password" required autocomplete="current-password">
-                    @error('password')<p class="error">{{ $message }}</p>@enderror
-                </div>
-                <button class="button" type="submit">Sign In</button>
-            </form>
-            <p>New customer? <a href="{{ route('shop.register') }}">Create an account</a>.</p>
-        @endunless
+
+        <section class="account-options" aria-label="Customer account options">
+            <p class="account-options-title">Want purchase history on your account?</p>
+            <a class="button button-secondary create-account" href="{{ route('shop.register') }}">Create Account</a>
+            @unless ($customer)
+                <details class="sign-in-option" @if ($errors->has('email') || $errors->has('password')) open @endif>
+                    <summary>Sign In</summary>
+                    <form class="sign-in-form" action="{{ route('shop.login') }}" method="POST">
+                        @csrf
+                        <div class="field">
+                            <label for="email">Email</label>
+                            <input id="email" name="email" type="email" value="{{ old('email') }}" maxlength="100" required autocomplete="email">
+                            @error('email')<p class="error">{{ $message }}</p>@enderror
+                        </div>
+                        <div class="field">
+                            <label for="password">Password</label>
+                            <input id="password" name="password" type="password" required autocomplete="current-password">
+                            @error('password')<p class="error">{{ $message }}</p>@enderror
+                        </div>
+                        <button class="button" type="submit">Sign In</button>
+                    </form>
+                </details>
+            @else
+                <form action="{{ route('shop.logout') }}" method="POST">
+                    @csrf
+                    <button class="text-button" type="submit">Sign out of {{ $customer->full_name }}</button>
+                </form>
+            @endunless
+        </section>
     </section>
+
     <style>
-        .shop-panel { margin:auto; max-width:620px; }
-        .resume-cart { background:#f0fdfa; border:1px solid #99f6e4; border-radius:8px; margin:16px 0; padding:16px; }
-        .resume-summary p, .resume-items p { margin:6px 0; }
-        .resume-items ul { margin:8px 0 0; padding-left:20px; }
-        .resume-items li { margin:4px 0; }
-        @media(max-width:640px) { main { padding:20px; } .shop-panel .button { width:100%; } }
+        .shop-entry-shell { display:block; min-height:100vh; }
+        .shop-entry-shell .site-content { padding:0; }
+        .shop-entry-main { background:transparent; border:0; border-radius:0; padding:clamp(16px,5vw,40px); }
+        .shop-panel { background:#fff; border:1px solid #e2e8f0; border-radius:20px; box-shadow:0 16px 40px rgba(15,23,42,.08); margin:0 auto; max-width:440px; padding:clamp(22px,6vw,32px); }
+        .shop-entry-heading { margin-bottom:22px; text-align:center; }
+        .shop-entry-eyebrow { color:#0f766e; font-size:.68rem; font-weight:800; letter-spacing:.12em; }
+        .shop-entry-heading h1 { font-size:clamp(1.7rem,7vw,2.1rem); margin:8px 0; }
+        .shop-entry-heading p { color:#64748b; font-size:.92rem; line-height:1.45; margin:0; }
+        .resume-cart { background:#f0fdfa; border:1px solid #99f6e4; border-radius:12px; margin-bottom:16px; padding:12px; text-align:center; }
+        .resume-cart p { color:#115e59; font-size:.86rem; font-weight:700; margin:0 0 8px; }
+        .guest-form, .sign-in-form { display:grid; gap:13px; }
+        .field { gap:5px; }
+        .field label { font-size:.86rem; }
+        .field label span { color:#64748b; font-weight:400; }
+        .field input { border-color:#cbd5e1; border-radius:10px; min-height:48px; }
+        .shop-panel .button { border-radius:10px; font-size:.94rem; font-weight:700; min-height:46px; text-align:center; width:100%; }
+        .shop-panel .button-secondary { align-items:center; display:flex; justify-content:center; }
+        .account-continue { margin-bottom:12px; }
+        .account-options { border-top:1px solid #e2e8f0; display:grid; gap:10px; margin-top:22px; padding-top:16px; }
+        .account-options-title { color:#475569; font-size:.82rem; margin:0; text-align:center; }
+        .sign-in-option { border:1px solid #e2e8f0; border-radius:10px; }
+        .sign-in-option summary { color:#0f766e; cursor:pointer; font-size:.92rem; font-weight:700; list-style:none; padding:11px 14px; text-align:center; }
+        .sign-in-option summary::-webkit-details-marker { display:none; }
+        .sign-in-form { border-top:1px solid #e2e8f0; padding:14px; }
+        .text-button { background:none; border:0; color:#475569; cursor:pointer; font:inherit; font-size:.82rem; text-decoration:underline; width:100%; }
+        @media(max-width:640px) {
+            .shop-entry-main { padding:16px; }
+            .shop-panel { border-radius:16px; }
+        }
     </style>
 @endsection

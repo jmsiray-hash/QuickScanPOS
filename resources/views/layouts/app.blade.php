@@ -60,7 +60,8 @@
     </style>
 </head>
 <body class="{{ request()->routeIs('cashier-dashboard') ? 'cashier-app-body' : '' }}{{ request()->routeIs('dashboard') ? ' dashboard-page' : '' }}">
-<div class="site-shell {{ request()->routeIs('cashier-dashboard') ? 'cashier-app-shell' : '' }}">
+<div class="site-shell {{ request()->routeIs('cashier-dashboard') ? 'cashier-app-shell' : '' }}{{ request()->routeIs('shop.entry') ? ' shop-entry-shell' : '' }}">
+    @unless (request()->routeIs('shop.entry'))
     <aside class="site-sidebar">
         <a class="sidebar-brand" href="{{ auth()->check() && ! auth()->user()->isAdmin() ? route('cashier-dashboard') : route('home') }}"><img class="sidebar-brand-mark" src="{{ asset('images/quickscanpos-logo.png') }}" alt="">QuickScanPos</a>
         @auth
@@ -94,8 +95,9 @@
             @endauth
         </nav>
     </aside>
+    @endunless
     <div class="site-content">
-    <main class="{{ request()->routeIs('cashier-dashboard') ? 'cashier-app-main' : '' }}{{ request()->routeIs('dashboard') ? ' dashboard-main' : '' }}">
+    <main class="{{ request()->routeIs('cashier-dashboard') ? 'cashier-app-main' : '' }}{{ request()->routeIs('dashboard') ? ' dashboard-main' : '' }}{{ request()->routeIs('shop.entry') ? ' shop-entry-main' : '' }}">
         @unless (request()->routeIs('cashier-dashboard'))
             @if (session('status')) <div class="alert alert-success" role="status">{{ session('status') }}</div> @endif
             @if ($errors->any()) <div class="alert alert-errors" role="alert"><p>Please correct the following errors:</p><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div> @endif
@@ -106,7 +108,9 @@
             @yield('content')
         @endisset
     </main>
-        <footer><p>&copy; {{ date('Y') }} QuickScanPos · Scan, sell, manage.</p></footer>
+        @unless (request()->routeIs('shop.entry'))
+            <footer><p>&copy; {{ date('Y') }} QuickScanPos · Scan, sell, manage.</p></footer>
+        @endunless
     </div>
 </div>
 </body>
