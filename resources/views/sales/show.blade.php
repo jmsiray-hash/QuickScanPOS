@@ -37,12 +37,11 @@
     @endif
     <div class="table-wrap">
         <table>
-            <thead><tr><th>Item</th><th>Barcode</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>Line total</th></tr></thead>
+        <thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>Line total</th></tr></thead>
             <tbody>
                 @foreach($sale->items as $item)
                     <tr>
-                        <td>{{ $item->product_name }} @if($item->is_promo)<strong class="promo-tag">PROMO</strong>@endif</td>
-                        <td>{{ $item->barcode }}</td>
+                    <td>{{ $item->product_name }} @if($item->is_promo)<strong class="promo-tag">PROMO</strong>@endif<br><small>{{ $item->barcode }}</small></td>
                         <td>{{ number_format($item->quantity) }}</td>
                         <td>@if($item->is_promo)<del>₱{{ number_format($item->unit_price, 2) }}</del><br>₱{{ number_format($item->promo_unit_price, 2) }}@else₱{{ number_format($item->unit_price, 2) }}@endif</td>
                         <td>
@@ -57,10 +56,10 @@
                 @endforeach
             </tbody>
             <tfoot>
-                <tr><th colspan="5">Subtotal</th><td>₱{{ number_format($sale->subtotal, 2) }}</td></tr>
-                <tr><th colspan="5">Tax</th><td>₱{{ number_format($sale->tax, 2) }}</td></tr>
-                <tr><th colspan="5">Discount</th><td>₱{{ number_format($sale->discount, 2) }}</td></tr>
-                <tr><th colspan="5">Total</th><td><strong>₱{{ number_format($sale->total, 2) }}</strong></td></tr>
+                <tr><th colspan="4">Subtotal</th><td>₱{{ number_format($sale->subtotal, 2) }}</td></tr>
+                <tr><th colspan="4">Tax</th><td>₱{{ number_format($sale->tax, 2) }}</td></tr>
+                <tr><th colspan="4">Discount</th><td>₱{{ number_format($sale->discount, 2) }}</td></tr>
+                <tr><th colspan="4">Total</th><td><strong>₱{{ number_format($sale->total, 2) }}</strong></td></tr>
             </tfoot>
         </table>
     </div>
@@ -121,6 +120,7 @@
                 const rule = '-'.repeat(width);
                 const lines = [
                     '\x1B@',
+                    '\x1BM\x00',
                     '\x1Ba\x01',
                     '\x1BE\x01',
                     ascii(receipt.store_name || 'QuickScanPOS'),
@@ -276,18 +276,37 @@
         .printer-status { background:#f1f5f9; border-radius:6px; padding:10px 12px; }
         .printer-success { background:#dcfce7; color:#166534; }
         .printer-error { background:#fee2e2; color:#991b1b; }
-        .receipt-details { display:grid; gap:16px; grid-template-columns:repeat(4,minmax(0,1fr)); margin:24px 0; }
+        .receipt-details { display:grid; gap:12px 18px; grid-template-columns:repeat(3,minmax(0,1fr)); margin:24px 0; }
         .receipt-details dt { color:var(--muted); margin:0; }
-        .receipt-details dd { font-weight:700; }
+        .receipt-details dd { font-weight:700; margin:2px 0 0; overflow-wrap:anywhere; }
+        .table-wrap table { font-family:Arial,Helvetica,sans-serif; font-size:.88rem; }
+        .table-wrap th { font-size:.72rem; }
+        .table-wrap td small { color:#64748b; font-size:.72rem; }
+        .table-wrap td:last-child,.table-wrap tfoot td { font-variant-numeric:tabular-nums; white-space:nowrap; }
         .receipt-thanks { color:var(--muted); margin-top:28px; text-align:center; }
         .promo-tag { background:#fef3c7; border-radius:999px; color:#92400e; font-size:.72rem; padding:2px 6px; }
         .void-receipt-banner { background:#fee2e2; border-radius:6px; color:#991b1b; margin:14px 0; padding:12px; }
         @media print {
             body { background:#fff; }
+            body,.table-wrap table { color:#111827; font-family:Arial,Helvetica,sans-serif; }
+            body { font-size:10pt; line-height:1.4; }
             .site-header,.site-shell>footer,.receipt-actions,.printer-status { display:none !important; }
-            .site-shell { max-width:none; padding:0; }
-            main { border:0; padding:0; }
-            table { min-width:0; }
+            .site-shell { display:block; max-width:none; padding:0; }
+            .site-content,main { border:0; box-shadow:none; margin:0; max-width:none; padding:0; }
+            .receipt-store-header { border-bottom:2px solid #0f766e; margin:0 0 14px; padding-bottom:10px; }
+            .receipt-store-header h2 { color:#0f3f3b; font-size:17pt; }
+            .receipt-details { gap:8px 12px; grid-template-columns:repeat(3,minmax(0,1fr)); margin:12px 0 18px; }
+            .receipt-details dt { color:#4b5563; font-size:8pt; }
+            .receipt-details dd { color:#111827; font-size:9pt; }
+            .table-wrap { overflow:visible; }
+            table { border-collapse:collapse; min-width:0; width:100%; }
+            th,td { border-bottom:1px solid #d1d5db; padding:7px 5px; }
+            th { background:#f3f6f6 !important; color:#334155; font-size:8pt; }
+            tfoot tr:last-child { border-top:2px solid #111827; font-size:12pt; font-weight:800; }
+            .receipt-thanks { color:#374151; font-size:9pt; }
+            .void-receipt-banner { border:1px solid #991b1b; }
+            * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+            tr { break-inside:avoid; }
         }
         @media(max-width:640px) { .receipt-details { grid-template-columns:1fr; } }
     </style>

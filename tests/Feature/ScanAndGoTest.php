@@ -511,6 +511,7 @@ class ScanAndGoTest extends TestCase
             ->assertJsonPath('cart.receipt.cash_received', 30)
             ->assertJsonPath('cart.receipt.change_due', 5)
             ->assertJsonPath('cart.receipt.items.0.name', 'Test PHONE-RECEIPT-1')
+            ->assertJsonPath('cart.receipt.items.0.barcode', 'PHONE-RECEIPT-1')
             ->assertJsonPath('cart.receipt.total', 25);
 
         $this->postJson(route('pos.customer-cart.receipt-printed', $cart))

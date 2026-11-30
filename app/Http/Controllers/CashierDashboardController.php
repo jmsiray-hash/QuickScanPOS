@@ -7,6 +7,7 @@ use App\Models\CashierShift;
 use App\Models\CashierCustomerScan;
 use App\Models\CustomerCart;
 use App\Models\Sale;
+use App\Models\StoreSetting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Carbon;
 use Illuminate\Http\Request;
@@ -147,8 +148,10 @@ class CashierDashboardController extends Controller
     {
         $validated = $request->validate([
             'date' => ['nullable', 'date_format:Y-m-d'],
+            'complete' => ['nullable', 'boolean'],
         ]);
         $date = $validated['date'] ?? today()->toDateString();
+        $complete = (bool) ($validated['complete'] ?? false);
         $start = Carbon::parse($date)->startOfDay();
         $end = Carbon::parse($date)->endOfDay();
         $cashierId = $request->user()->id;
@@ -172,7 +175,7 @@ class CashierDashboardController extends Controller
             ->withCount('items')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->limit(30)
+            ->when(! $complete, static fn ($query) => $query->limit(30))
             ->get()
             ->map(static fn (Sale $sale): array => [
                 'id' => $sale->id,
@@ -182,17 +185,23 @@ class CashierDashboardController extends Controller
                 'status' => strtoupper((string) $sale->status),
                 'total' => (float) $sale->total,
                 'item_count' => (int) $sale->items_count,
+                'payment_reference' => $sale->payment_reference,
                 'receipt_url' => route('sales.show', $sale),
                 'void_allowed' => request()->user()->canVoidSales() && $sale->status === 'completed',
             ])
             ->values();
+        $storeSettings = StoreSetting::current();
 
         return response()->json([
             'date' => $date,
+            'cashier' => $request->user()->full_name ?: $request->user()->username,
+            'store_name' => $storeSettings->store_name,
+            'store_address' => $storeSettings->store_address,
             'transaction_count' => (int) $summary->transaction_count,
             'revenue' => (float) $summary->revenue,
             'cash_sales' => (float) $summary->cash_sales,
             'digital_sales' => (float) $summary->digital_sales,
+            'complete' => $complete,
             'transactions' => $transactions,
         ]);
     }

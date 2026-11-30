@@ -215,8 +215,50 @@
             }
 
             function downloadReceipt(receipt) {
-                const rows = receipt.items.map(item => `<tr><td>${escapeHtml(item.name)}</td><td>${Number(item.quantity)}</td><td>${money(item.unit_price)}</td><td>${money(item.line_total)}</td></tr>`).join('');
-                const receiptHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Receipt #${Number(receipt.id)}</title><style>body{color:#17212b;font:16px/1.5 Arial,sans-serif;margin:24px auto;max-width:640px;padding:0 16px}h1,p{text-align:center}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #dce5e3;padding:8px 4px;text-align:left}td:nth-child(n+2),th:nth-child(n+2){text-align:right}.total{font-size:1.2rem;font-weight:700;text-align:right}.paid{color:#087d51;font-weight:700;text-align:center}@media print{body{margin:0}}</style></head><body><h1>${escapeHtml(receipt.store_name || 'QuickScanPos')}</h1><p>${escapeHtml(receipt.store_address || '')}</p><p class="paid">PAID RECEIPT #${Number(receipt.id)}<br>${escapeHtml(receipt.created_at)}</p><p>Customer: ${escapeHtml(receipt.customer_name || cart.customer_name || 'Walk-in customer')}</p><table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table><p>Subtotal: ${money(receipt.subtotal)}<br>Discount: ${money(receipt.discount)}<br>Tax: ${money(receipt.tax)}<br>Payment: ${escapeHtml(String(receipt.payment_method || '').toUpperCase())}${receipt.payment_reference ? '<br>Reference: ' + escapeHtml(receipt.payment_reference) : ''}${receipt.cash_received === null ? '' : '<br>Cash received: ' + money(receipt.cash_received) + '<br>Change: ' + money(receipt.change_due)}</p><p class="total">Paid total: ${money(receipt.total)}</p></body></html>`;
+                const rows = receipt.items.map(item => `
+                    <tr>
+                        <td><strong>${escapeHtml(item.name)}${item.is_promo ? ' · PROMO' : ''}</strong><small>${escapeHtml(item.barcode || item.code || '')}</small></td>
+                        <td>${Number(item.quantity)}</td>
+                        <td>${money(item.promo_price ?? item.unit_price)}</td>
+                        <td>${money(item.line_total)}</td>
+                    </tr>
+                `).join('');
+                const receiptHtml = `<!doctype html>
+                    <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+                    <title>Receipt #${Number(receipt.id)}</title><style>
+                        *{box-sizing:border-box}body{color:#17212b;font:14px/1.5 Arial,Helvetica,sans-serif;margin:24px auto;max-width:680px;padding:0 18px}
+                        header{border-bottom:2px solid #0f766e;margin-bottom:16px;padding-bottom:12px;text-align:center}
+                        h1{color:#123d3a;font-size:23px;margin:0 0 4px}header p{color:#475569;margin:2px 0;white-space:pre-line}
+                        .paid{color:#087d51;font-size:12px;font-weight:800;letter-spacing:.08em;margin:12px 0 0}
+                        .details{display:grid;gap:8px 16px;grid-template-columns:repeat(2,minmax(0,1fr));margin:14px 0}
+                        .details div{border-bottom:1px solid #e2e8f0;padding:5px 0}.details span{color:#64748b;display:block;font-size:10px;text-transform:uppercase}
+                        .details strong{overflow-wrap:anywhere}
+                        table{border-collapse:collapse;font-size:12px;width:100%}th,td{border-bottom:1px solid #dce5e3;padding:8px 6px;text-align:left;vertical-align:top}
+                        th{background:#f0f7f6;color:#38545a;font-size:10px;text-transform:uppercase}
+                        td:first-child small{color:#64748b;display:block;font-size:10px;margin-top:2px}
+                        td:nth-child(n+2),th:nth-child(n+2){text-align:right}td:nth-child(n+2){font-variant-numeric:tabular-nums}
+                        .totals{border-top:1px solid #cbd5e1;margin:14px 0 0 auto;max-width:320px;padding-top:8px}
+                        .totals div{display:flex;justify-content:space-between;gap:16px;padding:3px 0}
+                        .grand-total{border-top:2px solid #17212b;font-size:16px;font-weight:800;margin-top:5px;padding-top:8px!important}
+                        .thanks{color:#64748b;margin:22px 0 0;text-align:center}
+                        @page{margin:10mm}
+                        @media print{body{margin:0 auto;max-width:none;padding:0}tr{break-inside:avoid}thead{display:table-header-group}}
+                    </style></head><body>
+                    <header><h1>${escapeHtml(receipt.store_name || 'QuickScanPos')}</h1><p>${escapeHtml(receipt.store_address || '')}</p>
+                    <p class="paid">PAID RECEIPT #${Number(receipt.id)} · ${escapeHtml(receipt.created_at)}</p></header>
+                    <section class="details">
+                        <div><span>Customer</span><strong>${escapeHtml(receipt.customer_name || cart.customer_name || 'Walk-in customer')}</strong></div>
+                        <div><span>Payment</span><strong>${escapeHtml(String(receipt.payment_method || '').toUpperCase())}</strong></div>
+                        ${receipt.payment_reference ? `<div><span>Reference</span><strong>${escapeHtml(receipt.payment_reference)}</strong></div>` : ''}
+                        ${receipt.cash_received === null ? '' : `<div><span>Cash received</span><strong>${money(receipt.cash_received)}</strong></div><div><span>Change</span><strong>${money(receipt.change_due)}</strong></div>`}
+                    </section>
+                    <table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>
+                    <section class="totals">
+                        <div><span>Subtotal</span><strong>${money(receipt.subtotal)}</strong></div>
+                        <div><span>Discount</span><strong>−${money(receipt.discount)}</strong></div>
+                        <div><span>Tax</span><strong>${money(receipt.tax)}</strong></div>
+                        <div class="grand-total"><span>Paid total</span><strong>${money(receipt.total)}</strong></div>
+                    </section><p class="thanks">Thank you for shopping with us.</p></body></html>`;
                 const url = URL.createObjectURL(new Blob([receiptHtml], { type: 'text/html;charset=utf-8' }));
                 const link = document.createElement('a');
                 link.href = url;
@@ -372,8 +414,11 @@
         .checkout-success-mark path { fill:none; stroke:#129653; stroke-dasharray:48; stroke-dashoffset:48; stroke-linecap:round; stroke-linejoin:round; stroke-width:6; animation:shop-check-draw .55s .25s ease-out forwards; }
         .paid-banner { color:#45705c; margin:0 auto 14px; }
         .receipt-printer-status { background:#e8fff3; border-radius:9px; color:#116b42; font-size:.85rem; font-weight:700; margin:12px auto; padding:10px; }
-        .mobile-receipt { background:#fff; border:1px solid #99f6e4; border-radius:8px; margin:18px auto; max-width:620px; padding:16px; text-align:left; }
+        .mobile-receipt { background:#fff; border:1px solid #99f6e4; border-radius:8px; color:#17212b; font-family:Arial,Helvetica,sans-serif; margin:18px auto; max-width:620px; padding:16px; text-align:left; }
         .mobile-receipt h4,.mobile-receipt>p:first-of-type { margin:0; text-align:center; white-space:pre-line; }
+        .mobile-receipt table { font-size:.82rem; min-width:0; width:100%; }
+        .mobile-receipt th { background:#f0f7f6; color:#38545a; font-size:.7rem; }
+        .mobile-receipt td,.mobile-receipt th { padding:7px 5px; }
         .save-customer-receipt { display:block; margin:16px auto 0; max-width:360px; width:100%; }
         .rating-stars { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; margin:12px 0; }
         .rating-star { background:#f0fdfa; border:1px solid #99f6e4; border-radius:6px; cursor:pointer; padding:8px 12px; }
@@ -423,6 +468,18 @@
             .processing-spinner,.checkout-success-mark,.checkout-success-mark path { animation:none; }
             .checkout-success-mark path { stroke-dashoffset:0; }
         }
-        @media print { .site-header,.site-shell>footer,.shop-cart> :not(#paid-panel),#rating-form-wrap,#download-customer-receipt { display:none !important; } .site-shell { max-width:none; padding:0; } main { border:0; padding:0; } }
+        @media print {
+            body,.mobile-receipt { color:#111827; font-family:Arial,Helvetica,sans-serif; }
+            body { font-size:10pt; line-height:1.4; }
+            .site-header,.site-sidebar,.site-shell>footer,.shop-cart> :not(#paid-panel),#rating-form-wrap,#download-customer-receipt { display:none !important; }
+            .site-shell,.site-content { display:block; max-width:none; padding:0; }
+            main { border:0; box-shadow:none; margin:0; padding:0; }
+            .paid-panel,.mobile-receipt { border:0; box-shadow:none; margin:0; max-width:none; padding:0; }
+            .checkout-success-mark { height:54px; width:54px; }
+            .receipt-printer-status { background:transparent; color:#111827; padding:4px 0; }
+            .mobile-receipt table { min-width:0; width:100%; }
+            .mobile-receipt th,.mobile-receipt td { border-bottom:1px solid #d1d5db; }
+            * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+        }
     </style>
 @endsection

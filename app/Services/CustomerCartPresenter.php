@@ -79,6 +79,7 @@ class CustomerCartPresenter
                 'total' => (float) $sale->total,
                 'items' => $saleItems->map(static fn ($item): array => [
                     'name' => $item->product_name,
+                    'barcode' => $item->barcode,
                     'quantity' => $item->quantity,
                     'unit_price' => (float) ($item->promo_unit_price ?? $item->unit_price),
                     'is_promo' => (bool) $item->is_promo,

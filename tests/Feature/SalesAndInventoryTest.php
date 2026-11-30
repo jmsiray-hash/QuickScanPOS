@@ -196,6 +196,13 @@ class SalesAndInventoryTest extends TestCase
         ->assertSee("setTextContent(document.getElementById('payment-button-total'), money(totals.total));", false)
         ->assertSee("setTextContent(document.getElementById('payment-dialog-total'), money(totals.total));", false)
         ->assertSee("setTextContent(document.getElementById('payment-dialog-subtotal'), money(totals.subtotal));", false)
+        ->assertSee('id="sales-report-paper-width"', false)
+        ->assertSee('id="print-sales-report"', false)
+        ->assertSee('id="browser-print-sales-report"', false)
+        ->assertSee("salesReportUrl + '?date=' + encodeURIComponent(date) + '&complete=1'", false)
+        ->assertSee('function makeSalesReportBytes(report)', false)
+        ->assertSee('All transactions (${report.transactions.length})', false)
+        ->assertSee('@page{size:A4 landscape;margin:12mm}', false)
         ->assertSee('Array.isArray(cart?.items) ? cart.items : []', false)
         ->assertSee("button.textContent = 'Print receipt';", false)
         ->assertSee('await printReceiptToBluetooth(completedSale.receipt);', false)
@@ -512,6 +519,39 @@ class SalesAndInventoryTest extends TestCase
         $this->getJson(route('cashier-dashboard.sales-report', ['date' => 'not-a-date']))
             ->assertUnprocessable()
             ->assertJsonValidationErrors('date');
+    }
+
+    public function test_complete_cashier_sales_report_includes_all_transactions_beyond_the_dashboard_preview(): void
+    {
+        \App\Models\StoreSetting::current()->update([
+            'store_name' => 'Market Store',
+            'store_address' => '12 Market Road',
+        ]);
+        for ($index = 0; $index < 35; $index++) {
+            $this->sale('2.00', now())->update([
+                'payment_method' => $index % 2 === 0 ? 'cash' : 'gcash',
+                'payment_reference' => $index % 2 === 0 ? null : 'GC-REF-'.$index,
+            ]);
+        }
+
+        $this->getJson(route('cashier-dashboard.sales-report', [
+            'date' => today()->toDateString(),
+        ]))
+            ->assertOk()
+            ->assertJsonPath('complete', false)
+            ->assertJsonCount(30, 'transactions');
+
+        $this->getJson(route('cashier-dashboard.sales-report', [
+            'date' => today()->toDateString(),
+            'complete' => 1,
+        ]))
+            ->assertOk()
+            ->assertJsonPath('complete', true)
+            ->assertJsonPath('cashier', auth()->user()->full_name)
+            ->assertJsonPath('store_name', 'Market Store')
+            ->assertJsonPath('store_address', '12 Market Road')
+            ->assertJsonCount(35, 'transactions')
+            ->assertJsonFragment(['payment_reference' => 'GC-REF-33']);
     }
 
     public function test_checkout_requires_an_open_shift(): void

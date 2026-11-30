@@ -163,8 +163,15 @@
                         <label for="sales-report-date">Business date</label>
                         <input id="sales-report-date" type="date" value="{{ today()->toDateString() }}">
                         <button id="refresh-sales-report" class="sales-refresh-button" type="button">Refresh</button>
+                        <select id="sales-report-paper-width" aria-label="Thermal report paper width">
+                            <option value="52">52 mm</option>
+                            <option value="80" selected>80 mm</option>
+                        </select>
+                        <button id="print-sales-report" class="sales-print-button" type="button">Print complete report</button>
+                        <button id="browser-print-sales-report" class="sales-browser-print-button" type="button">Browser print</button>
                         <span id="sales-report-state" role="status">Ready</span>
                     </div>
+                    <p id="sales-report-print-status" class="sales-report-print-status" role="status" aria-live="polite"></p>
                     <div class="sales-metric-grid">
                         <article class="sales-metric sales-metric-primary"><span>Net completed sales</span><strong id="sales-total">₱0.00</strong></article>
                         <article class="sales-metric"><span>Transactions</span><strong id="sales-count">0</strong></article>
@@ -889,6 +896,101 @@
                     throw error;
                 }
             }
+            async function loadCompleteSalesReport() {
+                const date = document.getElementById('sales-report-date').value;
+                return request(salesReportUrl + '?date=' + encodeURIComponent(date) + '&complete=1');
+            }
+            async function printCompleteSalesReportToBluetooth() {
+                const button = document.getElementById('print-sales-report');
+                const status = document.getElementById('sales-report-print-status');
+                button.disabled = true;
+                status.textContent = 'Connecting to the Bluetooth printer…';
+                try {
+                    setPrinterConnection('Connecting…');
+                    await findBluetoothPrinter();
+                    setPrinterConnection(printerDevice.name || 'Bluetooth printer connected', true);
+                    status.textContent = 'Loading complete sales report…';
+                    const report = await loadCompleteSalesReport();
+                    status.textContent = 'Sending ' + report.transactions.length + ' transactions to '
+                        + (printerDevice.name || 'the printer') + '…';
+                    await writeBluetoothBytes(makeSalesReportBytes(report));
+                    status.textContent = 'Complete sales report sent to ' + (printerDevice.name || 'the printer') + '.';
+                } catch (error) {
+                    if (!printerDevice?.gatt?.connected) setPrinterConnection('No printer connected');
+                    status.textContent = error.message || 'The complete sales report could not be printed.';
+                } finally {
+                    button.disabled = false;
+                }
+            }
+            function browserPrintSalesReport() {
+                const printWindow = window.open('', '_blank');
+                const status = document.getElementById('sales-report-print-status');
+                if (!printWindow) {
+                    status.textContent = 'Allow pop-ups to open the printable sales report.';
+                    return;
+                }
+
+                status.textContent = 'Preparing complete sales report…';
+                loadCompleteSalesReport().then(report => {
+                    const rows = report.transactions.map(sale => `
+                        <tr>
+                            <td>#${Number(sale.id)}</td>
+                            <td>${escapeHtml(sale.created_at)}</td>
+                            <td>${escapeHtml(sale.customer || 'Walk-in customer')}</td>
+                            <td>${Number(sale.item_count)}</td>
+                            <td>${escapeHtml(sale.payment_method)}</td>
+                            <td>${escapeHtml(sale.status)}</td>
+                            <td>${escapeHtml(sale.payment_reference || '—')}</td>
+                            <td class="amount">${money(sale.total)}</td>
+                        </tr>
+                    `).join('');
+                    printWindow.document.open();
+                    printWindow.document.write(`<!doctype html>
+                        <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+                        <title>Cashier Sales Report · ${escapeHtml(report.date)}</title>
+                        <style>
+                            :root{font-family:Arial,Helvetica,sans-serif;color:#17212b;font-size:12px}
+                            *{box-sizing:border-box}body{margin:0 auto;max-width:1100px;padding:32px}
+                            header{border-bottom:2px solid #0f766e;margin-bottom:22px;padding-bottom:14px}
+                            .brand{color:#0f766e;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+                            h1{font-size:26px;letter-spacing:-.03em;margin:8px 0 4px}header p{color:#64748b;margin:0}
+                            .summary{display:grid;gap:10px;grid-template-columns:repeat(4,1fr);margin:18px 0 26px}
+                            .metric{border:1px solid #dbe5e3;border-radius:8px;padding:12px}
+                            .metric span{color:#64748b;display:block;font-size:10px;margin-bottom:5px}
+                            .metric strong{font-size:17px;font-variant-numeric:tabular-nums}
+                            h2{font-size:15px;margin:0 0 10px}
+                            table{border-collapse:collapse;table-layout:auto;width:100%}
+                            th,td{border-bottom:1px solid #dbe5e3;padding:8px 7px;text-align:left;vertical-align:top}
+                            th{background:#f0f7f6;color:#38545a;font-size:9px;letter-spacing:.04em;text-transform:uppercase}
+                            tbody tr:nth-child(even){background:#fafcfc}.amount{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+                            footer{border-top:1px solid #dbe5e3;color:#64748b;font-size:10px;margin-top:18px;padding-top:10px}
+                            @page{size:A4 landscape;margin:12mm}
+                            @media print{body{max-width:none;padding:0}thead{display:table-header-group}tr{break-inside:avoid}}
+                            @media screen{body{padding:32px}}
+                        </style></head><body>
+                        <header><span class="brand">${escapeHtml(report.store_name || 'QuickScan POS')}</span><h1>Cashier Sales Report</h1>
+                        <p>${escapeHtml(report.store_address || '')}</p>
+                        <p>Business date: ${escapeHtml(report.date)} · Cashier: ${escapeHtml(report.cashier || 'Cashier')}</p></header>
+                        <section class="summary">
+                            <div class="metric"><span>Net completed sales</span><strong>${money(report.revenue)}</strong></div>
+                            <div class="metric"><span>Completed transactions</span><strong>${Number(report.transaction_count)}</strong></div>
+                            <div class="metric"><span>Cash sales</span><strong>${money(report.cash_sales)}</strong></div>
+                            <div class="metric"><span>Digital / card sales</span><strong>${money(report.digital_sales)}</strong></div>
+                        </section>
+                        <h2>All transactions (${report.transactions.length})</h2>
+                        <table><thead><tr><th>Sale</th><th>Time</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Reference</th><th class="amount">Total</th></tr></thead>
+                        <tbody>${rows || '<tr><td colspan="8">No transactions for this date.</td></tr>'}</tbody></table>
+                        <footer>Generated by QuickScan POS · ${new Date().toLocaleString()}</footer>
+                        </body></html>`);
+                    printWindow.document.close();
+                    status.textContent = 'Complete report ready to print.';
+                    printWindow.focus();
+                    printWindow.setTimeout(() => printWindow.print(), 250);
+                }).catch(error => {
+                    printWindow.close();
+                    status.textContent = error.message || 'The complete sales report could not be prepared.';
+                });
+            }
             async function refreshActiveReport() {
                 if (reportPollInProgress || !['scan-report', 'sales-report'].includes(activeCashierView)) return;
                 reportPollInProgress = true;
@@ -1516,11 +1618,65 @@
                 const leftWidth = Math.max(0, width - right.length - 1);
                 return ascii(left).slice(0, leftWidth).padEnd(leftWidth) + ' ' + right;
             }
+            function makeSalesReportBytes(report) {
+                const width = Number(document.getElementById('sales-report-paper-width').value) === 52 ? 32 : 48;
+                const rule = '-'.repeat(width);
+                const lines = [
+                    '\x1B@',
+                    '\x1BM\x00',
+                    '\x1Ba\x01',
+                    '\x1BE\x01',
+                    ...wrapReceiptText(ascii(report.store_name || 'QUICKSCAN POS'), width),
+                    ...wrapReceiptText(ascii(report.store_address || ''), width),
+                    '\x1BE\x00',
+                    'CASHIER SALES REPORT',
+                    'Business date: ' + ascii(report.date),
+                    'Cashier: ' + ascii(report.cashier || 'Cashier'),
+                    rule,
+                    receiptColumns('Completed sales', 'PHP ' + Number(report.revenue).toFixed(2), width),
+                    receiptColumns('Transactions', String(report.transaction_count), width),
+                    receiptColumns('Cash', 'PHP ' + Number(report.cash_sales).toFixed(2), width),
+                    receiptColumns('Digital / card', 'PHP ' + Number(report.digital_sales).toFixed(2), width),
+                    rule,
+                    'TRANSACTIONS',
+                    '',
+                ];
+                for (const sale of report.transactions || []) {
+                    lines.push(
+                        receiptColumns('#' + Number(sale.id), 'PHP ' + Number(sale.total).toFixed(2), width),
+                        ...wrapReceiptText(ascii(sale.customer || 'Walk-in customer'), width),
+                        ascii(sale.created_at) + ' | ' + ascii(sale.payment_method) + ' | ' + ascii(sale.status),
+                        String(Number(sale.item_count)) + (Number(sale.item_count) === 1 ? ' item' : ' items'),
+                    );
+                    if (sale.payment_reference) {
+                        lines.push(...wrapReceiptText('Ref: ' + ascii(sale.payment_reference), width));
+                    }
+                    lines.push('');
+                }
+                if (!report.transactions?.length) lines.push('No transactions for this date.');
+                lines.push(rule, '\x1Ba\x01', 'END OF REPORT', '\x1Ba\x00', '\x1Bd\x03');
+                return new TextEncoder().encode(lines.join('\n') + '\n');
+            }
+            async function writeBluetoothBytes(bytes) {
+                const chunkSize = 20;
+                for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+                    const chunk = bytes.slice(offset, offset + chunkSize);
+                    if (printerCharacteristic.properties.writeWithoutResponse) {
+                        await printerCharacteristic.writeValueWithoutResponse(chunk);
+                        await new Promise(resolve => window.setTimeout(resolve, 12));
+                    } else if (printerCharacteristic.writeValueWithResponse) {
+                        await printerCharacteristic.writeValueWithResponse(chunk);
+                    } else {
+                        await printerCharacteristic.writeValue(chunk);
+                    }
+                }
+            }
             function makeReceiptBytes(receipt) {
                 const width = Number(receiptPaperWidth?.value) === 52 ? 32 : 48;
                 const rule = '-'.repeat(width);
                 const lines = [
                     '\x1B@',
+                    '\x1BM\x00',
                     '\x1Ba\x01',
                     '\x1BE\x01',
                     ascii(receipt.store_name || receipt.store || 'QuickScan POS'),
@@ -1642,19 +1798,7 @@
                     await findBluetoothPrinter();
                     setPrinterConnection(printerDevice.name || 'Bluetooth printer connected', true);
                     setPrinterStatus('Connected to ' + (printerDevice.name || 'Bluetooth printer') + '. Sending receipt…');
-                    const bytes = makeReceiptBytes(receipt);
-                    const chunkSize = 20;
-                    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-                        const chunk = bytes.slice(offset, offset + chunkSize);
-                        if (printerCharacteristic.properties.writeWithoutResponse) {
-                            await printerCharacteristic.writeValueWithoutResponse(chunk);
-                            await new Promise(resolve => window.setTimeout(resolve, 12));
-                        } else if (printerCharacteristic.writeValueWithResponse) {
-                            await printerCharacteristic.writeValueWithResponse(chunk);
-                        } else {
-                            await printerCharacteristic.writeValue(chunk);
-                        }
-                    }
+                    await writeBluetoothBytes(makeReceiptBytes(receipt));
                     setPrinterStatus('Receipt sent to ' + (printerDevice.name || 'Bluetooth printer') + '.');
                     if (completedSale?.receipt_printed_url) {
                         try {
@@ -1837,6 +1981,8 @@
             }
             document.getElementById('refresh-sales-report').addEventListener('click', () => refreshActiveReport());
             document.getElementById('sales-report-date').addEventListener('change', () => refreshActiveReport());
+            document.getElementById('print-sales-report').addEventListener('click', printCompleteSalesReportToBluetooth);
+            document.getElementById('browser-print-sales-report').addEventListener('click', browserPrintSalesReport);
             renderScanReports(scanReports, {{ $todayScanCount }});
             document.addEventListener('visibilitychange', () => {
                 if (document.visibilityState === 'visible') refreshHeaderSalesTotal();
@@ -2111,7 +2257,7 @@
         .payment-dialog.is-receipt-preview .payment-success:not([hidden]) { display:flex; flex:1; flex-direction:column; gap:12px; min-height:0; }
         .receipt-preview-viewport { background:#e9f1ef; border:1px solid #dce8e5; border-radius:20px; flex:1; min-height:0; overflow:auto; padding:14px; }
         .receipt-preview-content { margin:0 auto; max-width:520px; }
-        .receipt-paper { background:#fff; box-shadow:0 6px 22px rgba(24,52,48,.12); box-sizing:border-box; color:#171717; font-family:Georgia,"Times New Roman",serif; margin:0 auto; max-width:520px; padding:26px 20px; width:100%; }
+        .receipt-paper { background:#fff; box-shadow:0 6px 22px rgba(24,52,48,.12); box-sizing:border-box; color:#171717; font-family:Arial,Helvetica,sans-serif; margin:0 auto; max-width:520px; padding:26px 20px; width:100%; }
         .receipt-paper-header { border-bottom:2px solid #222; min-width:0; padding:0 0 16px; text-align:center; }
         .receipt-paper-header h3 { color:#111; font-size:2rem; line-height:1.1; margin:8px 0; overflow-wrap:anywhere; }
         .receipt-paper-header p { color:#222; font-size:1.1rem; font-weight:700; margin:5px 0; overflow-wrap:anywhere; white-space:pre-line; }
@@ -2242,8 +2388,15 @@
         .sales-report-controls { align-items:center; background:#f0f7f7; border:1px solid #d9e8e7; border-radius:8px; display:flex; flex:none; gap:7px; margin-bottom:9px; padding:6px 8px; }
         .sales-report-controls label { color:#50636c; font-size:.63rem; font-weight:700; }
         .sales-report-controls input { background:white; border:1px solid #cbd9d8; border-radius:5px; color:#24353d; font:inherit; font-size:.67rem; padding:5px 7px; }
+        .sales-report-controls select { background:#fff; border:1px solid #cbd9d8; border-radius:5px; color:#24353d; font:inherit; font-size:.65rem; padding:5px 7px; }
         .sales-refresh-button { background:#e3f5ef; border:1px solid #b2dfd1; border-radius:5px; color:#126657; cursor:pointer; font:inherit; font-size:.64rem; font-weight:700; padding:5px 8px; }
+        .sales-print-button,.sales-browser-print-button { border:1px solid #0f766e; border-radius:5px; cursor:pointer; font:inherit; font-size:.64rem; font-weight:800; padding:6px 9px; }
+        .sales-print-button { background:#0f766e; color:#fff; }
+        .sales-browser-print-button { background:#fff; color:#11685d; }
+        .sales-print-button:disabled { cursor:wait; opacity:.65; }
         .sales-report-controls>span { color:#71838b; font-size:.6rem; margin-left:auto; }
+        .sales-report-print-status { color:#087c6c; flex:none; font-size:.64rem; margin:-5px 2px 6px; min-height:0; }
+        .sales-report-print-status:empty { display:none; }
         .sales-metric-grid { display:grid; flex:none; gap:7px; grid-template-columns:1.25fr repeat(3,minmax(0,1fr)); margin-bottom:10px; }
         .sales-metric { background:#fff; border:1px solid #dce8e7; border-radius:8px; display:grid; gap:3px; padding:8px 10px; }
         .sales-metric-primary { background:linear-gradient(125deg,#e7faf4,#f4fbfa); border-color:#afe1d4; }
@@ -2316,6 +2469,7 @@
             .sales-metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
             .sales-transaction-row { grid-template-columns:34px minmax(0,1fr) 54px 66px 68px 24px; }
             .sales-report-controls { flex-wrap:wrap; }
+            .sales-report-controls>span { margin-left:0; }
             .product-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
             .cart-pane { height:440px; max-height:440px; min-height:440px; position:static; }
             .cart-lines { flex:1 1 0; height:auto; max-height:none; min-height:0; }
