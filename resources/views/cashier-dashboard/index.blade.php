@@ -378,6 +378,25 @@
                 <p class="cart-footnote">Payments are recorded to your open cashier shift.</p>
             </section>
         </dialog>
+        <dialog id="payment-confirmation-dialog" class="payment-confirmation-dialog" aria-labelledby="payment-confirmation-title">
+            <div class="payment-confirmation-icon" aria-hidden="true">✓</div>
+            <p class="cashier-kicker">RECEIPT SENT</p>
+            <h2 id="payment-confirmation-title">Payment complete</h2>
+            <p id="confirmation-change" class="confirmation-change" hidden>
+                Change to return <strong id="confirmation-change-amount"></strong>
+            </p>
+            <dl class="payment-confirmation-details">
+                <div>
+                    <dt>Payment method</dt>
+                    <dd id="confirmation-payment-method"></dd>
+                </div>
+                <div id="confirmation-reference-row" hidden>
+                    <dt>Reference number</dt>
+                    <dd id="confirmation-reference"></dd>
+                </div>
+            </dl>
+            <button id="return-to-cashier" class="payment-confirmation-button" type="button">Done · Return to cashier</button>
+        </dialog>
         <dialog id="customer-qr-dialog" class="customer-qr-dialog" aria-labelledby="customer-qr-title">
             <header class="customer-qr-dialog-header">
                 <div>
@@ -425,6 +444,7 @@
             const cartLines = document.getElementById('cart-lines');
             const emptyState = document.getElementById('cart-empty');
             const paymentDialog = document.getElementById('payment-dialog');
+            const paymentConfirmationDialog = document.getElementById('payment-confirmation-dialog');
             const openPaymentDialogButton = document.getElementById('open-payment-dialog');
             const vatRate = @json((float) config('pos.vat_rate', 0));
             const hasOpenShift = @json($activeShift !== null);
@@ -1644,6 +1664,7 @@
                             setPrinterStatus('Receipt sent to the printer, but customer phone status could not be updated: ' + error.message, true);
                         }
                     }
+                    showPaymentConfirmation(receipt);
                 } catch (error) {
                     if (!printerDevice?.gatt?.connected) setPrinterConnection('No printer connected');
                     setPrinterStatus(error.message || 'Could not connect to or print on the Bluetooth printer.', true);
@@ -1652,6 +1673,23 @@
                     button.setAttribute('aria-busy', 'false');
                 }
             }
+            function showPaymentConfirmation(receipt) {
+                const changeCents = Math.round(Number(receipt.change_due || 0) * 100);
+                const changeRow = document.getElementById('confirmation-change');
+                const reference = String(receipt.payment_reference || '').trim();
+                setTextContent(document.getElementById('confirmation-payment-method'), String(receipt.payment_method || '').toUpperCase());
+                setTextContent(document.getElementById('confirmation-reference'), reference);
+                document.getElementById('confirmation-reference-row').hidden = !reference;
+                changeRow.hidden = changeCents <= 0;
+                if (changeCents > 0) {
+                    setTextContent(document.getElementById('confirmation-change-amount'), money(changeCents / 100));
+                }
+                paymentDialog.close();
+                paymentConfirmationDialog.showModal();
+            }
+            document.getElementById('return-to-cashier').addEventListener('click', () => {
+                window.location.assign(@json(route('cashier-dashboard')));
+            });
             document.getElementById('close-payment-dialog').addEventListener('click', () => paymentDialog.close());
             document.getElementById('back-to-checkout').addEventListener('click', () => paymentDialog.close());
             document.getElementById('connect-bluetooth-printer').addEventListener('click', async event => {
@@ -2007,6 +2045,20 @@
         .sale-dialog-actions { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; }
         .clear-cart-dialog,.cashier-phone-dialog { background:linear-gradient(155deg,#fff,#f1f8f6); border:1px solid #cadeda; border-radius:14px; box-shadow:0 24px 80px rgba(0,0,0,.4); color:#20373d; margin:auto; max-width:440px; padding:22px; width:calc(100% - 28px); }
         .clear-cart-dialog::backdrop,.cashier-phone-dialog::backdrop { background:rgba(2,8,15,.74); backdrop-filter:blur(4px); }
+        .payment-confirmation-dialog { background:linear-gradient(155deg,#fff,#f1f8f6); border:1px solid #cadeda; border-radius:18px; box-shadow:0 24px 80px rgba(0,0,0,.45); color:#20373d; margin:auto; max-width:420px; padding:28px; text-align:center; width:calc(100% - 32px); }
+        .payment-confirmation-dialog::backdrop { background:rgba(2,8,15,.78); backdrop-filter:blur(5px); }
+        .payment-confirmation-icon { align-items:center; background:#e2f8ed; border:1px solid #80d7ad; border-radius:50%; color:#16814f; display:flex; font-size:2rem; height:58px; justify-content:center; margin:0 auto 12px; width:58px; }
+        .payment-confirmation-dialog .cashier-kicker { color:#148168; font-size:.65rem; font-weight:800; letter-spacing:.12em; margin:0 0 5px; }
+        .payment-confirmation-dialog h2 { color:#20373d; font-size:1.35rem; margin:0; }
+        .confirmation-change { background:#eaf8f1; border:1px solid #b5e5ca; border-radius:10px; color:#315b47; margin:18px 0 10px; padding:12px; }
+        .confirmation-change[hidden],.payment-confirmation-details [hidden] { display:none; }
+        .confirmation-change strong { color:#126c43; display:block; font-size:1.65rem; margin-top:3px; }
+        .payment-confirmation-details { background:#f6faf9; border:1px solid #dce8e5; border-radius:10px; margin:14px 0 18px; padding:4px 14px; text-align:left; }
+        .payment-confirmation-details>div { border-bottom:1px solid #e3ecea; padding:9px 0; }
+        .payment-confirmation-details>div:last-child { border-bottom:0; }
+        .payment-confirmation-details dt { color:#73868a; font-size:.68rem; font-weight:700; text-transform:uppercase; }
+        .payment-confirmation-details dd { color:#243b40; font-size:.92rem; font-weight:800; margin:2px 0 0; overflow-wrap:anywhere; }
+        .payment-confirmation-button { background:linear-gradient(105deg,#18b69e,#0d8279); border:0; border-radius:9px; color:#fff; cursor:pointer; font:inherit; font-size:.9rem; font-weight:800; min-height:46px; padding:10px 16px; width:100%; }
         .clear-cart-dialog h2,.cashier-phone-dialog h2 { color:#20373d; font-size:1.2rem; margin:0; }
         .clear-cart-dialog p,.cashier-phone-dialog>p { color:#586f74; font-size:.8rem; }
         .clear-cart-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
