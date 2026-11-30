@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Product;
+use App\Models\InventoryReceipt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -17,6 +18,13 @@ use Throwable;
 
 class ProductController extends Controller
 {
+    public function inventory(Request $request): View
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        return $this->index();
+    }
+
     public function index(): View
     {
         $search = trim((string) request()->query('search', ''));
@@ -47,7 +55,54 @@ class ProductController extends Controller
             'unitsInStock' => (int) Product::where('is_active', true)->sum('stock_quantity'),
             'lowStockProducts' => Product::where('is_active', true)->whereBetween('stock_quantity', [1, 5])->count(),
             'outOfStockProducts' => Product::where('is_active', true)->where('stock_quantity', 0)->count(),
+            'inventoryCostValue' => (float) Product::query()
+                ->where('is_active', true)
+                ->selectRaw('COALESCE(SUM(stock_quantity * cost_price), 0) as inventory_cost_value')
+                ->value('inventory_cost_value'),
+            'recentReceipts' => InventoryReceipt::query()
+                ->with('receiver')
+                ->latest()
+                ->limit(8)
+                ->get(),
         ]);
+    }
+
+    public function receiveStock(Request $request, Product $product): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        $validated = $request->validate([
+            'quantity_received' => ['required', 'integer', 'min:1', 'max:1000000'],
+            'reference' => ['nullable', 'string', 'max:100'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        DB::transaction(function () use ($request, $product, $validated): void {
+            $lockedProduct = Product::query()->lockForUpdate()->findOrFail($product->id);
+            $stockBefore = (int) $lockedProduct->stock_quantity;
+            $quantityReceived = (int) $validated['quantity_received'];
+            abort_if(
+                $stockBefore > 4294967295 - $quantityReceived,
+                422,
+                'The received quantity would exceed the supported stock limit.',
+            );
+            $stockAfter = $stockBefore + $quantityReceived;
+            $lockedProduct->update(['stock_quantity' => $stockAfter]);
+
+            InventoryReceipt::create([
+                'product_id' => $lockedProduct->id,
+                'received_by' => $request->user()->id,
+                'product_name' => $lockedProduct->name,
+                'barcode' => $lockedProduct->barcode,
+                'quantity_received' => $quantityReceived,
+                'stock_before' => $stockBefore,
+                'stock_after' => $stockAfter,
+                'reference' => $validated['reference'] ?? null,
+                'notes' => $validated['notes'] ?? null,
+            ]);
+        });
+
+        return to_route('inventory.index')->with('status', 'Stock received and inventory updated.');
     }
 
     public function create(): View

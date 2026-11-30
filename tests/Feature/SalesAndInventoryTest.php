@@ -96,7 +96,68 @@ class SalesAndInventoryTest extends TestCase
             ->assertOk()
             ->assertSee('Out of stock milk')
             ->assertDontSee('Low stock cereal')
-            ->assertSee('Units in stock');
+            ->assertSee('On hand');
+    }
+
+    public function test_admin_inventory_page_can_receive_stock_and_records_a_receipt(): void
+    {
+        $product = $this->product('INVENTORY-RECEIVE-1', 'Restock Coffee', 4);
+
+        $this->get(route('inventory.index'))
+            ->assertOk()
+            ->assertSee('Stock overview')
+            ->assertSee('Recent stock receipts')
+            ->assertSee('Receive stock')
+            ->assertSee(route('inventory.receive-stock', $product), false);
+
+        $this->post(route('inventory.receive-stock', $product), [
+            'quantity_received' => 12,
+            'reference' => 'INV-2026-104',
+            'notes' => 'Delivery checked and shelved',
+        ])
+            ->assertRedirect(route('inventory.index'))
+            ->assertSessionHas('status', 'Stock received and inventory updated.');
+
+        $this->assertSame(16, $product->fresh()->stock_quantity);
+        $this->assertDatabaseHas('inventory_receipts', [
+            'product_id' => $product->id,
+            'received_by' => auth()->id(),
+            'product_name' => 'Restock Coffee',
+            'barcode' => 'INVENTORY-RECEIVE-1',
+            'quantity_received' => 12,
+            'stock_before' => 4,
+            'stock_after' => 16,
+            'reference' => 'INV-2026-104',
+            'notes' => 'Delivery checked and shelved',
+        ]);
+        $this->get(route('inventory.index'))
+            ->assertOk()
+            ->assertSee('INV-2026-104')
+            ->assertSee('+12');
+    }
+
+    public function test_inventory_page_is_admin_only(): void
+    {
+        $cashier = User::factory()->create(['role' => 'cashier']);
+
+        $this->actingAs($cashier)
+            ->get(route('inventory.index'))
+            ->assertRedirect(route('cashier-dashboard'));
+    }
+
+    public function test_only_admins_can_receive_inventory_stock(): void
+    {
+        $product = $this->product('INVENTORY-ADMIN-ONLY', 'Restricted Restock', 7);
+        $cashier = User::factory()->create(['role' => 'cashier']);
+
+        $this->actingAs($cashier)
+            ->post(route('inventory.receive-stock', $product), [
+                'quantity_received' => 5,
+            ])
+            ->assertForbidden();
+
+        $this->assertSame(7, $product->fresh()->stock_quantity);
+        $this->assertDatabaseCount('inventory_receipts', 0);
     }
 
     public function test_primary_register_supports_manual_scan_customer_and_item_discount_controls(): void

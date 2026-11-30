@@ -40,6 +40,14 @@
             <p>Review stock, edit products, and print QR codes for registered products.</p>
             <span class="dashboard-card-action">View products &rarr;</span>
         </a>
+        @if (auth()->user()->isAdmin())
+            <a class="dashboard-card dashboard-card-inventory" href="{{ route('inventory.index') }}">
+                <span class="dashboard-card-label">STOCK CONTROL</span>
+                <h2>Inventory</h2>
+                <p>Monitor stock health, receive deliveries, and review inventory receipts.</p>
+                <span class="dashboard-card-action">Open inventory &rarr;</span>
+            </a>
+        @endif
         <a class="dashboard-card" href="{{ route('sales.index') }}">
             <span class="dashboard-card-label">REPORTS</span>
             <h2>Sales &amp; Sold Items</h2>

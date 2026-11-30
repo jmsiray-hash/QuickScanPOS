@@ -46,6 +46,8 @@ class ScanAndGoTest extends TestCase
         $this->get(route('dashboard'))
             ->assertOk()
             ->assertSee('QuickScan POS Register')
+            ->assertSee(route('inventory.index'), false)
+            ->assertSee('>Inventory</a>', false)
             ->assertDontSee('>Products</a>', false)
             ->assertSee(route('cashier-dashboard'), false)
             ->assertSee(route('products.create'), false)

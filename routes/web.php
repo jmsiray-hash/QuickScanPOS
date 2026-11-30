@@ -63,6 +63,8 @@ Route::middleware('auth')->group(function(){
  Route::get('/users/{user}/avatar',[UserController::class,'avatar'])->name('users.avatar');
  Route::resource('users',UserController::class);
  Route::get('/products/{product}/qr',[ProductController::class,'qr'])->name('products.qr');
+ Route::get('/inventory',[ProductController::class,'inventory'])->name('inventory.index');
+ Route::post('/inventory/products/{product}/receive-stock',[ProductController::class,'receiveStock'])->name('inventory.receive-stock');
  Route::resource('products',ProductController::class)->except(['show']);
  Route::post('/products/phone-scan',[PhoneProductScanController::class,'create'])->name('products.phone-scan.create');
  Route::get('/products/phone-scan/{token}/result',[PhoneProductScanController::class,'result'])->name('products.phone-scan.result');
