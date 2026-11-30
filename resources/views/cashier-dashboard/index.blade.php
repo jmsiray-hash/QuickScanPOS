@@ -631,11 +631,16 @@
                 if (event.target === scanCartActionsDialog) scanCartActionsDialog.close();
             });
             scanCartDeleteButton.addEventListener('click', async () => {
-                if (!window.confirm('Delete this customer cart and all of its items? This cannot be undone.')) return;
+                if (!window.confirm('Authorize deletion of this ready-for-checkout cart and all its items? The customer phone will be notified and this cannot be undone.')) return;
                 scanCartDeleteButton.disabled = true;
                 try {
-                    await request(scanCartDeleteButton.dataset.deleteUrl, 'DELETE');
+                    const result = await request(scanCartDeleteButton.dataset.deleteUrl, 'DELETE');
                     scanCartActionsDialog.close();
+                    if (result.cashier_cart_cleared) {
+                        const currentCart = await request(@json(route('pos.cart.contents')));
+                        renderCart(currentCart.cart);
+                        inform('Customer cart deleted. Your register cart has been cleared.');
+                    }
                     await refreshScanReport();
                 } catch (error) {
                     scanCartActionsStatus.textContent = error.message || 'The customer cart could not be deleted.';

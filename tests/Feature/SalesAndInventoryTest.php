@@ -401,24 +401,25 @@ class SalesAndInventoryTest extends TestCase
             'qty' => 2,
             'price' => 2,
         ]);
-        \App\Models\CashierCustomerScan::create([
-            'cashier_id' => auth()->id(),
-            'customer_cart_id' => $cart->id,
-            'cart_token' => $cart->token,
-            'customer_name' => $cart->customer_name,
-            'item_count' => 2,
-            'scanned_at' => now(),
-        ]);
+        $this->postJson(route('pos.scan'), ['code' => $cart->token])->assertOk();
 
         $this->deleteJson(route('cashier-dashboard.customer-cart.delete', $cart))
             ->assertOk()
-            ->assertJsonPath('message', 'The customer checkout cart was deleted.');
+            ->assertJsonPath('message', 'The customer checkout cart was deleted.')
+            ->assertJsonPath('cashier_cart_cleared', true);
         $this->assertDatabaseMissing('customer_carts', ['id' => $cart->id]);
         $this->assertDatabaseMissing('customer_cart_items', ['customer_cart_id' => $cart->id]);
         $this->assertDatabaseHas('cashier_customer_scans', [
             'cart_token' => $cart->token,
             'customer_cart_id' => null,
         ]);
+        $this->getJson(route('pos.cart.contents'))
+            ->assertOk()
+            ->assertJsonCount(0, 'cart.items');
+        $this->getJson(route('cashier-dashboard.scan-report'))
+            ->assertOk()
+            ->assertJsonPath('today_count', 1)
+            ->assertJsonCount(0, 'scans');
 
         $paidCart = CustomerCart::create([
             'token' => 'CART-DELETE-PAID1',

@@ -154,7 +154,7 @@
                         }
                     } catch (error) {
                         if (error.status === 404 || error.status === 410) {
-                            cart = { ...cart, status: 'expired', items: [], total_pieces: 0, grand_total: 0 };
+                            cart = { ...cart, status: 'expired', cashier_scanned_at: null, items: [], total_pieces: 0, grand_total: 0 };
                             render();
                             return;
                         }

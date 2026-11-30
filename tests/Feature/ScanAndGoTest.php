@@ -394,6 +394,63 @@ class ScanAndGoTest extends TestCase
             ->assertSee('Taylor Shopper');
     }
 
+    public function test_starting_a_new_cart_deletes_all_active_carts_on_that_phone_but_keeps_paid_history(): void
+    {
+        $deviceToken = 'device-token-customer-123456';
+        $product = $this->product('NEW-CART-DELETE-1', 5, 3.00);
+        $shoppingCart = CustomerCart::create([
+            'customer_id' => auth('customer')->id(),
+            'device_token' => $deviceToken,
+            'token' => 'CART-DEVICE-SHOPPING1',
+            'customer_name' => 'Default Shopper',
+            'status' => 'shopping',
+            'expires_at' => now()->addHour(),
+        ]);
+        $readyCart = CustomerCart::create([
+            'customer_id' => auth('customer')->id(),
+            'device_token' => $deviceToken,
+            'token' => 'CART-DEVICE-READY001',
+            'customer_name' => 'Default Shopper',
+            'status' => 'ready_for_checkout',
+            'expires_at' => now()->addHour(),
+        ]);
+        CustomerCartItem::create([
+            'customer_cart_id' => $shoppingCart->id,
+            'product_id' => $product->id,
+            'qty' => 1,
+            'price' => 3,
+        ]);
+        CustomerCartItem::create([
+            'customer_cart_id' => $readyCart->id,
+            'product_id' => $product->id,
+            'qty' => 2,
+            'price' => 3,
+        ]);
+        $paidCart = CustomerCart::create([
+            'customer_id' => auth('customer')->id(),
+            'device_token' => $deviceToken,
+            'token' => 'CART-DEVICE-PAID0001',
+            'customer_name' => 'Default Shopper',
+            'status' => 'paid',
+            'expires_at' => now()->addHour(),
+        ]);
+
+        $response = $this->withCookie('qsp_device', $deviceToken)
+            ->post(route('shop.start'), ['new_cart' => 1]);
+        $response->assertRedirect();
+        $newCartToken = basename((string) parse_url($response->headers->get('Location'), PHP_URL_PATH));
+        $newCart = CustomerCart::query()->where('token', $newCartToken)->firstOrFail();
+
+        $this->assertSame('shopping', $newCart->status);
+        $this->assertSame($deviceToken, $newCart->device_token);
+        $this->assertDatabaseMissing('customer_carts', ['id' => $shoppingCart->id]);
+        $this->assertDatabaseMissing('customer_carts', ['id' => $readyCart->id]);
+        $this->assertDatabaseMissing('customer_cart_items', ['customer_cart_id' => $shoppingCart->id]);
+        $this->assertDatabaseMissing('customer_cart_items', ['customer_cart_id' => $readyCart->id]);
+        $this->assertDatabaseHas('customer_carts', ['id' => $paidCart->id, 'status' => 'paid']);
+        $this->getJson(route('shop.cart.status', $readyCart->token))->assertNotFound();
+    }
+
     public function test_admin_store_settings_are_saved_to_receipts_shown_on_customer_phone(): void
     {
         $cashier = auth()->user();

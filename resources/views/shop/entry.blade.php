@@ -42,6 +42,9 @@
             <div class="row-actions">
                 <form action="{{ route('shop.start') }}" method="POST">
                     @csrf
+                    @if ($activeCart)
+                        <input type="hidden" name="new_cart" value="1">
+                    @endif
                     <button class="button" type="submit">{{ $activeCart ? 'Start a New Account Cart' : 'Start Shopping with My Account' }}</button>
                 </form>
                 <form action="{{ route('shop.logout') }}" method="POST">
@@ -56,6 +59,9 @@
         <form class="form-grid" action="{{ route('shop.start') }}" method="POST">
             @csrf
             <input type="hidden" name="guest" value="1">
+            @if ($activeCart)
+                <input type="hidden" name="new_cart" value="1">
+            @endif
             <div class="field">
                 <label for="customer_name">Name for this checkout (optional)</label>
                 <input id="customer_name" name="customer_name" maxlength="100" autocomplete="name" value="{{ old('customer_name') }}" placeholder="Guest Shopper">

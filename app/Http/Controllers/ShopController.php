@@ -57,6 +57,7 @@ class ShopController extends Controller
             'customer_name' => ['nullable', 'string', 'max:100'],
             'guest' => ['nullable', 'boolean'],
             'resume' => ['nullable', 'boolean'],
+            'new_cart' => ['nullable', 'boolean'],
         ]);
         $guest = $request->boolean('guest') || $customer === null;
         $customerName = trim((string) ($validated['customer_name'] ?? ''));
@@ -75,6 +76,7 @@ class ShopController extends Controller
             $activeCart !== null
             && $activeCart->status === 'shopping'
             && ! $activeCart->items()->exists()
+            && ! $request->boolean('new_cart')
         ) {
             $activeCart->update([
                 'customer_id' => $guest ? null : $customer?->id,
@@ -91,16 +93,28 @@ class ShopController extends Controller
             return $redirect;
         }
 
-        $cart = CustomerCart::create([
-            'customer_id' => $guest ? null : $customer->id,
-            'device_token' => $deviceToken,
-            'token' => $this->newCode('CART-'),
-            'customer_name' => $guest
-                ? ($customerName !== '' ? $customerName : 'Guest Shopper')
-                : $customer->full_name,
-            'status' => 'shopping',
-            'expires_at' => now()->addHours(2),
-        ]);
+        $cart = DB::transaction(function () use ($deviceToken, $guest, $customer, $customerName): CustomerCart {
+            $previousCarts = CustomerCart::query()
+                ->where('device_token', $deviceToken)
+                ->whereIn('status', ['shopping', 'ready_for_checkout', 'verified_ready'])
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($previousCarts as $previousCart) {
+                $previousCart->delete();
+            }
+
+            return CustomerCart::create([
+                'customer_id' => $guest ? null : $customer->id,
+                'device_token' => $deviceToken,
+                'token' => $this->newCode('CART-'),
+                'customer_name' => $guest
+                    ? ($customerName !== '' ? $customerName : 'Guest Shopper')
+                    : $customer->full_name,
+                'status' => 'shopping',
+                'expires_at' => now()->addHours(2),
+            ]);
+        });
 
         $redirect = to_route('shop.cart', $cart->token);
         if ($cookie !== null) {

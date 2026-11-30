@@ -110,7 +110,21 @@ class CashierDashboardController extends Controller
             $cart->delete();
         });
 
-        return response()->json(['message' => 'The customer checkout cart was deleted.']);
+        $cashierCartCleared = (int) session('customer_cart_id') === (int) $customerCart->id;
+        if ($cashierCartCleared) {
+            session()->forget([
+                'pos_cart',
+                'customer_cart_id',
+                'customer_cart_token',
+                'pos_verification_code',
+                'pos_customer_id',
+            ]);
+        }
+
+        return response()->json([
+            'message' => 'The customer checkout cart was deleted.',
+            'cashier_cart_cleared' => $cashierCartCleared,
+        ]);
     }
 
     public function salesSummary(Request $request): JsonResponse
@@ -188,6 +202,7 @@ class CashierDashboardController extends Controller
         return CashierCustomerScan::query()
             ->with('customerCart.sale')
             ->where('cashier_id', $cashierId)
+            ->whereNotNull('customer_cart_id')
             ->latest('scanned_at')
             ->limit(20)
             ->get()
