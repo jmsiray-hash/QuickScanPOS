@@ -35,6 +35,7 @@ class CustomerCartPresenter
                     ? round($item->qty * (float) $item->price, 2)
                     : (float) $item->line_total,
                 'stock_quantity' => $product?->stock_quantity ?? 0,
+                'remaining_stock' => max(0, (int) ($product?->stock_quantity ?? 0) - (int) $item->qty),
             ];
         })->values();
 

@@ -290,7 +290,7 @@
                         <td data-label="Product">
                             <div class="shop-cart-product">
                                 ${item.image_url ? `<img class="shop-product-image" src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.name)}" onerror="this.onerror=null;this.outerHTML='<span class=\\'shop-product-image-placeholder\\'>No photo</span>';">` : '<span class="shop-product-image-placeholder">No photo</span>'}
-                                <span>${escapeHtml(item.name)}<br><small>${escapeHtml(item.code)}</small></span>
+                                <span>${escapeHtml(item.name)}<br><small>${escapeHtml(item.code)}</small><br><small class="shop-stock-left">${Number(item.remaining_stock)} left in stock</small></span>
                             </div>
                         </td>
                         <td data-label="Unit price">${item.is_promo ? `${money(item.promo_price)}<br><small>Was ${money(item.price)}</small>` : money(item.price)}${item.discount_amount > 0 ? `<br><small>Discount: ${money(item.discount_amount)}</small>` : ''}</td>
@@ -391,6 +391,7 @@
         .shop-eyebrow { color:#0d8c78; font-size:.7rem; font-weight:800; letter-spacing:.12em; margin:0 0 5px; }
         .shop-cart .page-actions h2 { margin:0 0 4px; }
         .shop-cart-product { align-items:center; display:flex; gap:12px; min-width:190px; }
+        .shop-stock-left { color:#0d7668; font-weight:700; }
         .shop-product-image,.shop-product-image-placeholder { background:#f1f5f9; border:1px solid #dbe5e3; border-radius:6px; flex:none; height:64px; object-fit:cover; width:64px; }
         .shop-product-image-placeholder { align-items:center; color:#64748b; display:flex; font-size:.65rem; justify-content:center; text-align:center; }
         .cart-token { color:#64748b; font-size:.85rem; overflow-wrap:anywhere; }

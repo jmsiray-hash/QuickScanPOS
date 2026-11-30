@@ -341,16 +341,20 @@ class ScanAndGoTest extends TestCase
             ->assertSee('Processing Transaction')
             ->assertSee('checkout-success-mark', false)
             ->assertSee('Save Receipt to This Device')
+            ->assertSee('left in stock', false)
+            ->assertSee('item.remaining_stock', false)
             ->assertSee('#code-scanner-focus { display:none !important; }', false);
 
         $this->postJson(route('shop.cart.scan', $cart->token), ['code' => ' can-printed-77 '])
             ->assertOk()
-            ->assertJsonPath('cart.total_pieces', 1);
+            ->assertJsonPath('cart.total_pieces', 1)
+            ->assertJsonPath('cart.items.0.remaining_stock', 1);
         $product->update(['selling_price' => 15.00]);
         $this->postJson(route('shop.cart.scan', $cart->token), ['code' => 'CAN-PRINTED-77'])
             ->assertOk()
             ->assertJsonPath('cart.total_pieces', 2)
-            ->assertJsonPath('cart.grand_total', 25);
+            ->assertJsonPath('cart.grand_total', 25)
+            ->assertJsonPath('cart.items.0.remaining_stock', 0);
         $this->postJson(route('shop.cart.scan', $cart->token), ['code' => 'CAN-PRINTED-77'])
             ->assertUnprocessable();
 
@@ -358,7 +362,8 @@ class ScanAndGoTest extends TestCase
         $this->putJson(route('shop.cart.item.update', [$cart->token, $item->id]), ['qty' => 1])
             ->assertOk()
             ->assertJsonPath('cart.total_pieces', 1)
-            ->assertJsonPath('cart.grand_total', 12.5);
+            ->assertJsonPath('cart.grand_total', 12.5)
+            ->assertJsonPath('cart.items.0.remaining_stock', 1);
 
         $this->putJson(route('shop.cart.item.update', [$cart->token, $item->id]), ['qty' => 0])
             ->assertOk()
