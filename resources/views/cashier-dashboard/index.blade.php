@@ -184,6 +184,7 @@
                         <button id="clear-register-customer" type="button" hidden>Clear customer</button>
                     </div>
                     <p id="register-customer-message" class="cart-customer-message" role="status" hidden></p>
+                    <p id="register-discount-hint" class="cart-discount-hint">Select a customer above to enable item-level store discounts.</p>
                 </section>
                 <div id="cart-empty" class="cart-empty">
                     <span aria-hidden="true">▤</span>
@@ -197,21 +198,6 @@
                     <div><span>Tax</span><strong id="cart-tax">₱0.00</strong></div>
                     <div class="cart-grand-total"><span>Total due</span><strong id="cart-total">₱0.00</strong></div>
                 </div>
-
-                <button id="open-discount" class="discount-trigger" type="button" aria-expanded="false">
-                    <span aria-hidden="true">◇</span> Apply discount
-                </button>
-                <section id="discount-panel" class="discount-panel" hidden>
-                    <label for="discount-type">Discount type</label>
-                    <select id="discount-type">
-                        <option value="">No special discount</option>
-                        <option value="senior">Senior Citizen · 20%</option>
-                        <option value="pwd">PWD · 20%</option>
-                    </select>
-                    <label for="discount-id">ID number</label>
-                    <input id="discount-id" type="text" maxlength="100" placeholder="Enter Senior/PWD ID">
-                    <small>Discount applies to catalog-eligible items only. PROMO items are excluded.</small>
-                </section>
 
                 <button id="open-payment-dialog" class="open-payment-button" type="button">
                     <span>Payment</span><strong id="payment-button-total">₱0.00</strong>
@@ -905,25 +891,11 @@
                     return sum + Math.round(base * 100);
                 }, 0);
                 const subtotal = subtotalCents / 100;
-                let total = sumItemCents('line_total') / 100;
-                let discount = sumItemCents('discount_amount') / 100;
-                let tax = sumItemCents('tax_amount') / 100;
-                if (document.getElementById('discount-type')?.value) {
-                    for (const item of cart.items) {
-                        if (!item.senior_pwd_eligible || item.is_promo) continue;
-                        const base = Number(item.unit_price) * Number(item.quantity) / vatDivider;
-                        const eligibleTotal = Math.round(base * 0.8 * 100) / 100;
-                        total -= Number(item.line_total) - eligibleTotal;
-                        discount -= Number(item.discount_amount || 0);
-                        discount += Math.round(base * 0.2 * 100) / 100;
-                        tax -= Number(item.tax_amount || 0);
-                    }
-                }
                 return {
                     subtotal: Math.max(0, Math.round(subtotal * 100) / 100),
-                    total: Math.max(0, Math.round(total * 100) / 100),
-                    discount: Math.max(0, Math.round(discount * 100) / 100),
-                    tax: Math.max(0, Math.round(tax * 100) / 100),
+                    total: Math.max(0, sumItemCents('line_total') / 100),
+                    discount: Math.max(0, sumItemCents('discount_amount') / 100),
+                    tax: Math.max(0, sumItemCents('tax_amount') / 100),
                 };
             }
             function renderPaymentSummary(totals) {
@@ -998,9 +970,6 @@
                     if (emptyMessage) emptyMessage.hidden = true;
                     return;
                 }
-                const discountType = document.getElementById('discount-type')?.value || '';
-                const discountId = document.getElementById('discount-id')?.value.trim() || '';
-                const hasEligibleItems = Boolean(cart?.items?.some(item => item.senior_pwd_eligible && !item.is_promo));
                 renderPaymentSummary(totals);
                 updateCashChange();
                 button.disabled = !cart?.items?.length || submitting;
@@ -1008,13 +977,6 @@
                 button.setAttribute('aria-busy', String(submitting));
                 const emptyMessage = document.getElementById('payment-empty-message');
                 if (emptyMessage) emptyMessage.hidden = Boolean(cart?.items?.length);
-                const discountIdInput = document.getElementById('discount-id');
-                if (discountIdInput) {
-                    discountIdInput.disabled = discountType === '' || !hasEligibleItems;
-                    discountIdInput.placeholder = hasEligibleItems
-                        ? 'Enter Senior/PWD ID'
-                        : 'No eligible item in cart';
-                }
             }
             function renderCart(nextCart) {
                 cart = nextCart;
@@ -1056,7 +1018,7 @@
                                 <label>
                                     <span>Discount</span>
                                     <select class="line-discount-type" data-id="${item.product_id}" ${cart.customer_id ? '' : 'disabled'}>
-                                        <option value="" ${!item.discount_type ? 'selected' : ''}>None</option>
+                                        <option value="" ${!item.discount_type ? 'selected' : ''}>${cart.customer_id ? 'None' : 'Select customer first'}</option>
                                         <option value="store" ${item.discount_type === 'store' ? 'selected' : ''}>Store / loyalty</option>
                                     </select>
                                 </label>
@@ -1091,6 +1053,8 @@
                 document.getElementById('clear-register-customer').hidden = !cart.customer_id || customerIsLocked;
                 document.getElementById('clear-register-customer').disabled = customerIsLocked;
                 if (cart.customer_id) customerResults.value = String(cart.customer_id);
+                const discountHint = document.getElementById('register-discount-hint');
+                if (discountHint) discountHint.hidden = Boolean(cart.customer_id);
                 document.querySelectorAll('.line-discount-type').forEach(select => {
                     select.disabled = !cart.customer_id;
                 });
@@ -1411,14 +1375,6 @@
                 stopPhoneStatusPolling();
             });
             cashierPhoneDialog.addEventListener('close', stopPhoneStatusPolling);
-            document.getElementById('open-discount').addEventListener('click', event => {
-                const panel = document.getElementById('discount-panel');
-                panel.hidden = !panel.hidden;
-                event.currentTarget.setAttribute('aria-expanded', String(!panel.hidden));
-                event.currentTarget.classList.toggle('is-active', !panel.hidden);
-            });
-            document.getElementById('discount-type').addEventListener('change', updatePaymentState);
-            document.getElementById('discount-id').addEventListener('input', updatePaymentState);
             document.querySelectorAll('.payment-option').forEach(button => {
                 button.addEventListener('click', () => {
                     paymentMethod = button.dataset.method;
@@ -1683,19 +1639,6 @@
                     paymentReferenceInput?.focus();
                     return;
                 }
-                const discountType = document.getElementById('discount-type')?.value || '';
-                const discountId = document.getElementById('discount-id');
-                const hasEligibleItems = Boolean(cart.items.some(item => item.senior_pwd_eligible && !item.is_promo));
-                if (discountType && (!discountId?.value.trim() || !hasEligibleItems)) {
-                    showPaymentError(!hasEligibleItems
-                        ? 'No cart items are eligible for this Senior/PWD discount.'
-                        : 'Enter the Senior/PWD ID before completing payment.');
-                    const discountPanel = document.getElementById('discount-panel');
-                    if (discountPanel) discountPanel.hidden = false;
-                    document.getElementById('open-discount')?.setAttribute('aria-expanded', 'true');
-                    discountId?.focus();
-                    return;
-                }
                 if (paymentError) paymentError.hidden = true;
                 submitting = true;
                 updatePaymentState();
@@ -1706,21 +1649,12 @@
                         payment_reference: ['gcash', 'maya'].includes(paymentMethod)
                             ? document.getElementById('payment-reference').value.trim()
                             : null,
-                        special_discount_type: document.getElementById('discount-type')?.value || null,
-                        special_discount_id_number: document.getElementById('discount-id')?.value.trim() || null,
                     });
                     completedSale = result;
                     refreshHeaderSalesTotal();
                     renderCart(result.cart);
                     if (cashReceivedInput) cashReceivedInput.value = '';
                     if (paymentReferenceInput) paymentReferenceInput.value = '';
-                    const discountTypeInput = document.getElementById('discount-type');
-                    if (discountTypeInput) discountTypeInput.value = '';
-                    const discountIdInput = document.getElementById('discount-id');
-                    if (discountIdInput) discountIdInput.value = '';
-                    const discountPanel = document.getElementById('discount-panel');
-                    if (discountPanel) discountPanel.hidden = true;
-                    document.getElementById('open-discount').setAttribute('aria-expanded', 'false');
                     paymentMethod = 'cash';
                     document.querySelectorAll('.payment-option').forEach(option => option.classList.toggle('selected', option.dataset.method === 'cash'));
                     const cashFields = document.getElementById('cash-payment-fields');
@@ -1862,7 +1796,7 @@
         .is-closed .shift-dot { background:#f59e0b; }
         .shift-open-form { align-items:center; display:flex; flex:none; flex-wrap:wrap; gap:6px; justify-content:flex-end; margin:0; min-width:0; white-space:nowrap; }
         .shift-open-form label { color:#b8c7d2; font-size:.68rem; }
-        .shift-open-form input,.payment-detail input,.discount-panel input,.discount-panel select { background:#101e2a; border:1px solid #3c5264; border-radius:6px; color:#f8fafc; font:inherit; min-width:0; padding:6px 8px; }
+        .shift-open-form input,.payment-detail input { background:#101e2a; border:1px solid #3c5264; border-radius:6px; color:#f8fafc; font:inherit; min-width:0; padding:6px 8px; }
         .shift-open-form input { flex:0 1 100px; padding:5px 7px; }
         .shift-open-form .cashier-primary-button { font-size:.7rem; padding:6px 9px; }
         .shift-form-error { color:#fca5a5; flex-basis:100%; font-size:.62rem; margin:0; text-align:right; }
@@ -1981,14 +1915,11 @@
         .cart-calculations strong { color:#293e43; font-variant-numeric:tabular-nums; }
         .cart-calculations .cart-grand-total { border-top:1px solid #d2e1df; color:#253d42; font-size:.86rem; margin-top:3px; padding-top:5px; }
         .cart-grand-total strong { color:#0b8d7e; font-size:1.08rem; }
-        .discount-trigger { background:#f1f7f6; border:1px solid #d1e0de; border-radius:8px; color:#40565c; cursor:pointer; flex:none; font:inherit; font-size:.76rem; margin-top:6px; padding:8px 10px; text-align:left; width:100%; }
-        .discount-trigger.is-active { border-color:#14a393; color:#087d70; }
-        .discount-panel { background:#f6faf9; border:1px solid #d1e0de; border-radius:8px; display:grid; gap:6px; flex:none; margin-top:7px; padding:10px; }
-        .discount-panel[hidden] { display:none; }
-        .discount-panel label,.payment-detail label { color:#43585e; font-size:.78rem; font-weight:700; }
-        .discount-panel select,.discount-panel input,.payment-detail input { width:100%; }
-        .discount-panel select,.discount-panel input,.payment-detail input { background:#fff; border:1px solid #c8d9d7; color:#263b40; }
-        .discount-panel small { color:#71848a; font-size:.72rem; margin-top:2px; }
+        .cart-discount-hint { color:#71848a; font-size:.62rem; margin:4px 0 0; }
+        .cart-discount-hint[hidden] { display:none; }
+        .payment-detail label { color:#43585e; font-size:.78rem; font-weight:700; }
+        .payment-detail input { width:100%; }
+        .payment-detail input { background:#fff; border:1px solid #c8d9d7; color:#263b40; }
         .payment-section { border-top:1px solid #d2e1df; flex:none; margin-top:10px; padding-top:10px; }
         .payment-section h3 { color:#293e43; font-size:.95rem; margin:0 0 8px; }
         .payment-options { display:grid; gap:7px; grid-template-columns:repeat(4,minmax(0,1fr)); }

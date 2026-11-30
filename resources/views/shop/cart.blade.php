@@ -71,6 +71,9 @@
             const mobileReceipt = document.getElementById('mobile-receipt');
             let cart = initialCart;
             let pollTimer = null;
+            let statusRequestInProgress = false;
+            let statusRefreshQueued = false;
+            const refreshableStatuses = new Set(['shopping', 'ready_for_checkout', 'verified_ready']);
 
             const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
@@ -84,6 +87,7 @@
             const send = async (url, method, data = {}) => {
                 const response = await fetch(url, {
                     method,
+                    cache: method === 'GET' ? 'no-store' : 'default',
                     headers: {
                         'Content-Type': 'application/json',
                         'Accept': 'application/json',
@@ -96,10 +100,20 @@
                 return result;
             };
 
-            const schedulePoll = (delay = (window.Echo ? 15000 : 750)) => {
+            const pollDelay = () => window.Echo?.connector?.pusher?.connection?.state === 'connected' ? 15000 : 2000;
+            const schedulePoll = (delay = pollDelay()) => {
                 if (pollTimer) window.clearTimeout(pollTimer);
-                if (document.visibilityState !== 'visible' || !['ready_for_checkout', 'verified_ready'].includes(cart.status)) return;
+                pollTimer = null;
+                if (document.visibilityState !== 'visible' || !refreshableStatuses.has(cart.status)) return;
                 pollTimer = window.setTimeout(async () => {
+                    pollTimer = null;
+                    if (statusRequestInProgress) {
+                        statusRefreshQueued = true;
+                        return;
+                    }
+
+                    statusRequestInProgress = true;
+                    let retryDelay = null;
                     try {
                         const result = await send(statusUrl, 'GET');
                         if (result.cart) {
@@ -108,12 +122,24 @@
                         }
                     } catch (error) {
                         console.error('Could not refresh Scan & Go cart status.', error);
-                        schedulePoll(3000);
+                        retryDelay = 5000;
+                    } finally {
+                        statusRequestInProgress = false;
+                        const nextDelay = statusRefreshQueued ? 0 : (retryDelay ?? pollDelay());
+                        statusRefreshQueued = false;
+                        schedulePoll(nextDelay);
                     }
                 }, delay);
             };
+            const refreshCartStatus = () => {
+                if (statusRequestInProgress) {
+                    statusRefreshQueued = true;
+                    return;
+                }
+                schedulePoll(0);
+            };
             document.addEventListener('visibilitychange', () => schedulePoll());
-            window.Echo?.channel('cart.' + cart.token).listen('.pos.sync', () => schedulePoll(0));
+            window.Echo?.channel('cart.' + cart.token).listen('.pos.sync', refreshCartStatus);
 
             function renderRating() {
                 const paid = cart.status === 'paid';
@@ -163,7 +189,7 @@
                                 <span>${escapeHtml(item.name)}<br><small>${escapeHtml(item.code)}</small></span>
                             </div>
                         </td>
-                        <td data-label="Unit price">${money(item.price)}</td>
+                        <td data-label="Unit price">${item.is_promo ? `${money(item.promo_price)}<br><small>Was ${money(item.price)}</small>` : money(item.price)}${item.discount_amount > 0 ? `<br><small>Discount: ${money(item.discount_amount)}</small>` : ''}</td>
                         <td data-label="Quantity"><input class="shop-quantity" data-id="${item.id}" type="number" min="1" max="${item.stock_quantity}" value="${item.qty}" ${editable ? '' : 'disabled'} aria-label="Quantity for ${escapeHtml(item.name)}"></td>
                         <td data-label="Item total">${money(item.line_total)}</td>
                         <td data-label="Remove">${editable ? `<button class="button button-secondary shop-remove" data-id="${item.id}" type="button">Remove item</button>` : ''}</td>

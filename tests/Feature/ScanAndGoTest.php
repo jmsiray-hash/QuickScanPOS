@@ -326,7 +326,9 @@ class ScanAndGoTest extends TestCase
             ->assertSee('grid-template-columns:repeat(2', false)
             ->assertSee('Read Printed Number / Can Code')
             ->assertSee('Camera access requires HTTPS')
-            ->assertSee('X-CSRF-TOKEN');
+            ->assertSee('X-CSRF-TOKEN')
+            ->assertSee("new Set(['shopping', 'ready_for_checkout', 'verified_ready'])", false)
+            ->assertSee("listen('.pos.sync', refreshCartStatus)", false);
 
         $this->postJson(route('shop.cart.scan', $cart->token), ['code' => ' can-printed-77 '])
             ->assertOk()
@@ -877,6 +879,24 @@ class ScanAndGoTest extends TestCase
         $this->assertSame(0, $item->checked_qty);
         $this->assertFalse($item->is_checked);
         $this->assertFalse($cart->is_verified);
+        $this->getJson(route('shop.cart.status', $cart->token))
+            ->assertOk()
+            ->assertJsonPath('cart.items.0.qty', 3)
+            ->assertJsonPath('cart.items.0.line_total', 18)
+            ->assertJsonPath('cart.grand_total', 18);
+
+        $this->postJson(route('pos.cart.update'), [
+            'product_id' => $product->id,
+            'quantity' => 3,
+            'promo_price' => 5,
+        ])->assertOk();
+        $this->getJson(route('shop.cart.status', $cart->token))
+            ->assertOk()
+            ->assertJsonPath('cart.items.0.is_promo', true)
+            ->assertJsonPath('cart.items.0.promo_price', 5)
+            ->assertJsonPath('cart.items.0.discount_amount', 3)
+            ->assertJsonPath('cart.items.0.line_total', 15)
+            ->assertJsonPath('cart.grand_total', 15);
 
         $this->postJson(route('pos.scan'), ['code' => $addedProduct->barcode])->assertOk();
         $this->assertDatabaseHas('customer_cart_items', [
@@ -884,6 +904,10 @@ class ScanAndGoTest extends TestCase
             'product_id' => $addedProduct->id,
             'qty' => 1,
         ]);
+        $this->getJson(route('shop.cart.status', $cart->token))
+            ->assertOk()
+            ->assertJsonCount(2, 'cart.items')
+            ->assertJsonPath('cart.grand_total', 19);
         $this->postJson(route('pos.cart.update'), [
             'product_id' => $addedProduct->id,
             'quantity' => 0,
@@ -892,6 +916,10 @@ class ScanAndGoTest extends TestCase
             'customer_cart_id' => $cart->id,
             'product_id' => $addedProduct->id,
         ]);
+        $this->getJson(route('shop.cart.status', $cart->token))
+            ->assertOk()
+            ->assertJsonCount(1, 'cart.items')
+            ->assertJsonPath('cart.grand_total', 15);
     }
 
     public function test_direct_pos_checkout_keeps_existing_live_price_and_stock_behavior(): void

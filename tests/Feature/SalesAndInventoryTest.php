@@ -117,7 +117,11 @@ class SalesAndInventoryTest extends TestCase
             ->assertSee('product-stock-ready', false)
             ->assertSee('Connect phone')
             ->assertSee('register-customer-search')
-            ->assertSee('line-discount-type');
+            ->assertSee('line-discount-type')
+            ->assertSee('register-discount-hint')
+            ->assertSee('Select a customer above to enable item-level store discounts.')
+            ->assertDontSee('Apply discount')
+            ->assertDontSee('id="open-discount"', false);
 
         $this->getJson(route('products.search-for-pos', ['q' => 'Manual']))
             ->assertOk()
@@ -255,7 +259,11 @@ class SalesAndInventoryTest extends TestCase
         ->assertSee('.catalog-view-switch { display:none; }', false)
         ->assertSee("Today's sales", false)
         ->assertSee('Current sale')
-        ->assertSee('Apply discount')
+        ->assertDontSee('Apply discount')
+        ->assertDontSee('id="discount-panel"', false)
+        ->assertSee("select.disabled = !cart.customer_id;", false)
+        ->assertSee("input.disabled = !cart.customer_id || item?.discount_type !== 'store';", false)
+        ->assertSee('Select customer first')
         ->assertSee('payment-dialog', false)
         ->assertSee('id="open-payment-dialog" class="open-payment-button" type="button"', false)
         ->assertSee('paymentDialog.showModal()', false)

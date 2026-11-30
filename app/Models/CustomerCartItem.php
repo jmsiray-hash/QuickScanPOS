@@ -14,6 +14,12 @@ class CustomerCartItem extends Model
         'checked_qty',
         'is_checked',
         'price',
+        'promo_price',
+        'discount_type',
+        'discount_percent',
+        'discount_amount',
+        'tax_amount',
+        'line_total',
     ];
 
     protected function casts(): array
@@ -23,6 +29,11 @@ class CustomerCartItem extends Model
             'checked_qty' => 'integer',
             'is_checked' => 'boolean',
             'price' => 'decimal:2',
+            'promo_price' => 'decimal:2',
+            'discount_percent' => 'decimal:2',
+            'discount_amount' => 'decimal:2',
+            'tax_amount' => 'decimal:2',
+            'line_total' => 'decimal:2',
         ];
     }
 

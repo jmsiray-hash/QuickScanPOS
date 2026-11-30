@@ -25,7 +25,15 @@ class CustomerCartPresenter
                 'checked_qty' => $item->checked_qty,
                 'is_checked' => $item->is_checked,
                 'price' => (float) $item->price,
-                'line_total' => round($item->qty * (float) $item->price, 2),
+                'promo_price' => $item->promo_price === null ? null : (float) $item->promo_price,
+                'is_promo' => $item->promo_price !== null,
+                'discount_type' => $item->discount_type,
+                'discount_percent' => (float) $item->discount_percent,
+                'discount_amount' => (float) $item->discount_amount,
+                'tax_amount' => (float) $item->tax_amount,
+                'line_total' => $item->line_total === null
+                    ? round($item->qty * (float) $item->price, 2)
+                    : (float) $item->line_total,
                 'stock_quantity' => $product?->stock_quantity ?? 0,
             ];
         })->values();

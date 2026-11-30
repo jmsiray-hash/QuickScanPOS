@@ -74,9 +74,9 @@ class PosController extends Controller
                 'quantity' => $item->qty,
                 'unit_price' => (float) $item->price,
                 'available_stock' => $product->stock_quantity,
-                'discount_type' => null,
-                'discount_percent' => 0,
-                'promo_price' => null,
+                'discount_type' => $item->discount_type,
+                'discount_percent' => (float) $item->discount_percent,
+                'promo_price' => $item->promo_price === null ? null : (float) $item->promo_price,
                 'senior_pwd_eligible' => $product->senior_pwd_eligible,
             ];
         }
@@ -120,12 +120,13 @@ class PosController extends Controller
     public function generateVerification(): JsonResponse
     {
         $posCart = session('pos_cart', []);
+        $cartSnapshot = collect($this->cart()['items'])->keyBy('product_id');
 
         $cartId = session('customer_cart_id');
         $customerCart = null;
         $verificationCode = null;
 
-        DB::transaction(function () use ($cartId, $posCart, &$customerCart, &$verificationCode): void {
+        DB::transaction(function () use ($cartId, $posCart, $cartSnapshot, &$customerCart, &$verificationCode): void {
             if ($cartId !== null) {
                 $customerCart = CustomerCart::query()->lockForUpdate()->findOrFail($cartId);
                 if (in_array($customerCart->status, ['paid', 'expired'], true)) {
@@ -151,6 +152,7 @@ class PosController extends Controller
                     abort(422, 'The cart contains an item that is no longer available.');
                 }
 
+                $snapshot = $cartSnapshot->get($product->id, []);
                 $activeIds[] = $product->id;
                 $item = $existingItems->get($product->id) ?? $customerCart->items()->make([
                     'product_id' => $product->id,
@@ -158,6 +160,12 @@ class PosController extends Controller
                 $item->fill([
                     'qty' => $quantity,
                     'price' => $line['unit_price'],
+                    'promo_price' => $snapshot['promo_price'] ?? null,
+                    'discount_type' => $snapshot['discount_type'] ?? null,
+                    'discount_percent' => $snapshot['discount_percent'] ?? 0,
+                    'discount_amount' => $snapshot['discount_amount'] ?? 0,
+                    'tax_amount' => $snapshot['tax_amount'] ?? 0,
+                    'line_total' => $snapshot['line_total'] ?? round($quantity * (float) $line['unit_price'], 2),
                     'checked_qty' => 0,
                     'is_checked' => false,
                 ]);
@@ -244,7 +252,7 @@ class PosController extends Controller
             'senior_pwd_eligible' => $product->senior_pwd_eligible,
         ];
         session(['pos_cart' => $cart]);
-        $this->syncLinkedCart($cart);
+        $this->syncLinkedCart($this->cart()['items']);
 
         return response()->json([
             'message' => 'Added: '.$product->name,
@@ -307,7 +315,7 @@ class PosController extends Controller
         }
 
         session(['pos_cart' => $cart]);
-        $this->syncLinkedCart($cart);
+        $this->syncLinkedCart($this->cart()['items']);
 
         return response()->json(['cart' => $this->cart()]);
     }
@@ -341,6 +349,8 @@ class PosController extends Controller
         } else {
             session(['pos_customer_id' => $customerId]);
         }
+
+        $this->syncLinkedCart($this->cart()['items']);
 
         return response()->json([
             'message' => $customerId === null ? 'Customer selection cleared.' : 'Customer selected.',
@@ -651,12 +661,25 @@ class PosController extends Controller
                 $productId = (int) $line['product_id'];
                 $activeIds[] = $productId;
                 $item = $existingItems->get($productId);
+                $promoPrice = $line['promo_price'] ?? null;
+                $discountPercent = (float) ($line['discount_percent'] ?? 0);
+                $discountAmount = (float) ($line['discount_amount'] ?? 0);
+                $taxAmount = (float) ($line['tax_amount'] ?? 0);
+                $lineTotal = (float) ($line['line_total'] ?? round((int) $line['quantity'] * (float) $line['unit_price'], 2));
                 if ($item === null) {
                     $item = $cart->items()->make(['product_id' => $productId]);
                     $changed = true;
                 } elseif (
                     (int) $item->qty !== (int) $line['quantity']
                     || (float) $item->price !== (float) $line['unit_price']
+                    || ($item->promo_price === null) !== ($promoPrice === null)
+                    || ($promoPrice !== null && (float) $item->promo_price !== (float) $promoPrice)
+                    || $item->discount_type !== ($line['discount_type'] ?? null)
+                    || (float) $item->discount_percent !== $discountPercent
+                    || (float) $item->discount_amount !== $discountAmount
+                    || (float) $item->tax_amount !== $taxAmount
+                    || $item->line_total === null
+                    || (float) $item->line_total !== $lineTotal
                 ) {
                     $changed = true;
                 }
@@ -664,6 +687,12 @@ class PosController extends Controller
                 $item->fill([
                     'qty' => (int) $line['quantity'],
                     'price' => (float) $line['unit_price'],
+                    'promo_price' => $promoPrice,
+                    'discount_type' => $line['discount_type'] ?? null,
+                    'discount_percent' => $discountPercent,
+                    'discount_amount' => $discountAmount,
+                    'tax_amount' => $taxAmount,
+                    'line_total' => $lineTotal,
                 ]);
                 $item->save();
             }
